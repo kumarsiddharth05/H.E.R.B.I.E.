@@ -17,3 +17,4 @@ jobs:
       - run: ruff format --check .
       - run: python -m pytest
       - run: herbie-acquire --help
+      - run: herbie-ingest --help

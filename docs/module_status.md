@@ -12,7 +12,7 @@ import package are `herbie`. Local verification after renaming passed all
 19 existing tests, Ruff lint, Ruff formatting, and `herbie-acquire --help`
 using CPython 3.12.16. The saved snapshot was preserved byte for byte.
 
-## Deterministic verification
+### Deterministic verification
 
 - Built and installed `herbie==0.1.0` with its
   declared development extra in a fresh CPython 3.12.16 environment.
@@ -23,7 +23,7 @@ using CPython 3.12.16. The saved snapshot was preserved byte for byte.
 - Git ignore checks confirmed that local environment configuration, the
   smoke snapshot, and the verification environment are excluded.
 
-## Live source verification
+### Live source verification
 
 On December 12, 2026 at 00:48 IST, the CLI attempted all 12 configured
 Wikipedia titles, saved 12 records, reported zero duplicates and zero
@@ -54,7 +54,7 @@ Wikipedia revisions may change. The separate Wikidata probe and Marvel
 developer endpoint observations are documented in
 [source feasibility](source_feasibility.md).
 
-## Limitations and Module 2 recommendations
+### Module 1 limitations
 
 The sample consists of article leads, with no section hierarchy or individual
 inline references. The site-wide text license applies to eligible contributed
@@ -63,9 +63,59 @@ retaining release and attribution obligations. Exact historical reproduction
 requires revision-pinned text. Character variants and canon reconciliation
 remain future work.
 
-For Module 2, define stable entities and evidence records with explicit
-continuity, adaptation, and variant fields. Evaluate small Wikipedia/Wikidata
-joins against named characters with both comics and MCU representations.
-Keep unresolved identities or continuity unknown. Assess evidence at
-section, issue or episode level, and verify that every retained passage
-supports a source link, licensing information and an auditable revision.
+## Module 2 — completed
+
+Module 2 introduces versioned source, canonical entity and chunk records,
+evidence-based scope metadata, approved Wikidata lookups, and transactional
+SQLite ingestion. The `herbie-ingest` CLI supports incremental merge and
+explicit source removal with `--prune`. See [architecture](architecture.md)
+for matching, chunking and persistence rules.
+
+### Local verification
+
+Rebuilt and installed the package on CPython 3.12.16. Pytest ran all 19
+acquisition cases and 22 normalization and ingestion cases successfully.
+Ruff lint and formatting checks passed, both installed CLI help commands
+exited 0, and the installed ingestion CLI replayed the saved corpus
+successfully. Final audit added three cases and ran the complete
+44-test suite on CPython 3.12.16. All passed, along with Ruff lint and
+formatting. Mocked tests run separately from the live request below.
+
+The audit verified that word-run estimates can undercount subword tokens
+and that a title change detaches a sitelink match until the new title is
+verified. A revision replaces affected chunk IDs, even when text hashes
+are unchanged. Explicit pruning removed the deleted source and its
+derived records while leaving an unrelated source's chunk intact.
+
+### Live integration verification
+
+The original 12-document Wikipedia snapshot was used unchanged. A separate
+live Wikidata request matched all four requested exact English Wikipedia
+sitelinks:
+
+| English Wikipedia title | Wikidata ID | Wikidata revision |
+| --- | --- | ---: |
+| Doctor Doom | Q430178 | 2578298040 |
+| Scarlet Witch | Q929285 | 2579968798 |
+| Spider-Man | Q79037 | 2580242378 |
+| Thor (Marvel Comics) | Q717588 | 2576594180 |
+
+The run inserted 12 source records and 12 subject entities and generated
+36 chunks. Counts by passage scope were 11 Marvel Comics, 8 MCU,
+1 other adaptation, 5 mixed and 11 unresolved. Estimated passage size
+ranged from 82 to 219 tokens, including short leads and tail chunks.
+All 36 passages preserved lead-only provenance with null section names
+and passed content-hash recomputation. A separate offline replay reported
+12 unchanged sources and zero writes to logical records. All three
+tables compared equal before and after the replay, and SQLite integrity
+and foreign-key checks passed. The ignored database is
+`data/module2-smoke.sqlite`.
+
+### Remaining limits
+
+The smoke corpus contains only English Wikipedia introductions. It does
+not establish coverage of comic issues, episodes, variants or article
+sections. Exact sitelinks were checked for four subjects. The remaining
+eight use source-bound IDs. The passage classifier uses a small explicit
+vocabulary, so unresolved results are expected and cross-media mentions
+can produce mixed labels. Hosted CI has not run. Module 3 has not begun.

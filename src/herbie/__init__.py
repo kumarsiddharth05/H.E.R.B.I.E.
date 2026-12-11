@@ -1,1 +1,1 @@
-"""H.E.R.B.I.E. acquisition package."""
+"""H.E.R.B.I.E. source acquisition and knowledge ingestion."""

@@ -1,7 +1,8 @@
 # H.E.R.B.I.E.
 
-Module 1 provides a small, auditable Wikipedia acquisition CLI and a documented
-assessment of Marvel Comics and MCU knowledge sources.
+H.E.R.B.I.E. acquires English Wikipedia article leads and normalizes them
+into provenance-preserving records for a Marvel Comics and MCU knowledge
+assistant. The Python distribution and import package are both `herbie`.
 
 ## Install and verify
 
@@ -16,7 +17,8 @@ py -3.12 -m venv .venv
 ```
 
 On POSIX, create the environment with `python3.12 -m venv .venv` and use
-`.venv/bin/python`, `.venv/bin/ruff`, and `.venv/bin/herbie-acquire`.
+`.venv/bin/python`, `.venv/bin/ruff`, `.venv/bin/herbie-acquire`, and
+`.venv/bin/herbie-ingest`.
 Use `pip install .` for the runtime-only install. The runtime uses the Python
 standard library.
 
@@ -39,6 +41,37 @@ unique output paths to retain separate snapshots. An all-failed run leaves a
 previous snapshot intact. Exit code 0 indicates no acquisition failures,
 1 indicates acquisition or write failure, and 2 indicates invalid CLI input.
 
+## Normalize and ingest
+
+Use the saved Module 1 snapshot or replace the input path with a fresh
+acquisition snapshot:
+
+```powershell
+.venv/Scripts/herbie-ingest.exe --input data/wikipedia-smoke.json --db data/knowledge.sqlite
+```
+
+Add `--wikidata-title` once per exact English Wikipedia title to fetch a small
+batch through Wikidata. Set `HERBIE_WIKIMEDIA_CONTACT` as above or pass
+`--contact`.
+
+```powershell
+.venv/Scripts/herbie-ingest.exe --input data/wikipedia-smoke.json --db data/knowledge.sqlite --wikidata-title 'Doctor Doom' --wikidata-title 'Spider-Man' --wikidata-title 'Thor (Marvel Comics)' --wikidata-title 'Scarlet Witch'
+```
+
+Ingestion merges by source ID and preserves documents omitted from the
+input. Use `--prune` only with a complete snapshot that should replace corpus
+membership. It deletes all omitted records, including on an explicitly
+empty snapshot. Acquisition can produce a partial snapshot, so check its
+exit status and counts before using that option.
+
+The CLI reports new, modified, unchanged, removed and enrichment-only
+updates as JSON. The SQLite file holds versioned JSON payloads in
+`documents`, `entities`, and `chunks`. Replay without Wikidata flags runs
+offline and retains previously matched Wikidata metadata for the same title.
+Generated SQLite files under `data/` are ignored. The documented smoke
+corpus contains article leads with unknown section headings. See
+[architecture](docs/architecture.md) for record and provenance semantics.
+
 ## Repository structure
 
 ```text
@@ -51,7 +84,7 @@ pyproject.toml                 Build, CLI, development dependencies and tools
 docs/architecture.md           Decisions, data flow and boundaries
 docs/module_status.md          Results, limitations and Module 2 recommendations
 docs/source_feasibility.md      Source policies, access evidence and decisions
-src/herbie/          CLI, snapshot persistence and Wikipedia adapter
-tests/                         Deterministic tests and synthetic fixture
+src/herbie/                    Acquisition and ingestion CLIs, source adapters, records
+tests/                         Deterministic tests and synthetic fixtures
 data/                          Seed titles and ignored local output
 ```

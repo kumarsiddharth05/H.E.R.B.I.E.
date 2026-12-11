@@ -43,6 +43,9 @@ Use deterministic Pytest tests with mocked HTTP and local fixtures. Run Ruff
 linting and formatting checks. Execute live probes separately and record actual
 results, including blockers. CI runs only offline checks. Verify clean
 installation, document acquisition with licensing and provenance, durable local
-output, and tests before proposing Module 1 for review. Module 1 contains
-acquisition only. Future modules require explicit authorization and their own
-acceptance criteria.
+output, and tests before closing acquisition work. Module 2 accepts validated
+source snapshots, requires evidence for identity and continuity labels,
+preserves provenance at chunk level, and rolls back failed writes. Test replay,
+revision changes, and removal policy against a local database. Run Wikidata
+smoke tests separately from mocked tests. Future modules require explicit
+authorization and their own acceptance criteria.

@@ -15,6 +15,7 @@ dev = ["pytest>=8.4,<10", "ruff>=0.14,<1"]
 
 [project.scripts]
 herbie-acquire = "herbie.cli:main"
+herbie-ingest = "herbie.ingest_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

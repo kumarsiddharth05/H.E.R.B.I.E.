@@ -55,6 +55,61 @@ def retry_delay(header: str | None, attempt: int) -> float:
     return 5 * 2**attempt
 
 
+def request_json(request: Request, timeout: float, retries: int) -> dict:
+    for attempt in range(retries + 1):
+        retry_after = None
+        stop_batch = False
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+                retry_after = response.headers.get("Retry-After")
+            if len(raw) > MAX_RESPONSE:
+                raise AcquisitionError("API response exceeds the size limit")
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                raise AcquisitionError("Malformed API response")
+            if "error" not in payload:
+                return payload
+            error = payload["error"]
+            code = error.get("code") if isinstance(error, dict) else None
+            if code not in ("maxlag", "ratelimited"):
+                raise AcquisitionError(f"MediaWiki API error: {code!r}")
+            failure = f"MediaWiki API error: {code}"
+            stop_batch = True
+        except HTTPError as exc:
+            status = exc.code
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            exc.close()
+            if status not in (429, 500, 502, 503, 504):
+                raise AcquisitionError(f"HTTP {status}", stop_batch=status in (401, 403)) from exc
+            failure = f"HTTP {status}"
+            stop_batch = status in (429, 503)
+        except (HTTPException, OSError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            if isinstance(reason, socket.gaierror):
+                raise AcquisitionError(
+                    "Network failure: DNS resolution failed", stop_batch=True
+                ) from exc
+            failure = (
+                "HTTP request timed out"
+                if isinstance(reason, TimeoutError)
+                else f"Network failure ({type(reason).__name__})"
+            )
+        except (ValueError, RecursionError) as exc:
+            raise AcquisitionError("Malformed JSON response") from exc
+
+        if attempt == retries:
+            raise AcquisitionError(failure, stop_batch=stop_batch or bool(retry_after))
+        delay = retry_delay(retry_after, attempt)
+        if delay > MAX_RETRY_WAIT:
+            raise AcquisitionError(
+                f"{failure}; server requested a wait beyond {MAX_RETRY_WAIT}s",
+                stop_batch=True,
+            )
+        sleep(delay)
+    raise AssertionError("Retry count must be non-negative")
+
+
 class WikipediaClient:
     def __init__(self, contact: str, timeout: float = 10, retries: int = 2):
         self.user_agent = f"HERBIE/0.1 ({contact})"
@@ -80,60 +135,7 @@ class WikipediaClient:
             f"{API}?{query}",
             headers={"User-Agent": self.user_agent, "Accept": "application/json"},
         )
-        for attempt in range(self.retries + 1):
-            retry_after = None
-            stop_batch = False
-            try:
-                with urlopen(request, timeout=self.timeout) as response:
-                    raw = response.read(MAX_RESPONSE + 1)
-                    retry_after = response.headers.get("Retry-After")
-                if len(raw) > MAX_RESPONSE:
-                    raise AcquisitionError("API response exceeds the size limit")
-                payload = json.loads(raw)
-                if not isinstance(payload, dict):
-                    raise AcquisitionError("Malformed API response")
-                if "error" not in payload:
-                    return self._document(payload)
-                error = payload["error"]
-                code = error.get("code") if isinstance(error, dict) else None
-                if code not in ("maxlag", "ratelimited"):
-                    raise AcquisitionError(f"MediaWiki API error: {code!r}")
-                failure = f"MediaWiki API error: {code}"
-                stop_batch = True
-            except HTTPError as exc:
-                status = exc.code
-                retry_after = exc.headers.get("Retry-After") if exc.headers else None
-                exc.close()
-                if status not in (429, 500, 502, 503, 504):
-                    raise AcquisitionError(
-                        f"HTTP {status}", stop_batch=status in (401, 403)
-                    ) from exc
-                failure = f"HTTP {status}"
-                stop_batch = status in (429, 503)
-            except (HTTPException, OSError) as exc:
-                reason = exc.reason if isinstance(exc, URLError) else exc
-                if isinstance(reason, socket.gaierror):
-                    raise AcquisitionError(
-                        "Network failure: DNS resolution failed", stop_batch=True
-                    ) from exc
-                failure = (
-                    "HTTP request timed out"
-                    if isinstance(reason, TimeoutError)
-                    else f"Network failure ({type(reason).__name__})"
-                )
-            except (ValueError, RecursionError) as exc:
-                raise AcquisitionError("Malformed JSON response") from exc
-
-            if attempt == self.retries:
-                raise AcquisitionError(failure, stop_batch=stop_batch or bool(retry_after))
-            delay = retry_delay(retry_after, attempt)
-            if delay > MAX_RETRY_WAIT:
-                raise AcquisitionError(
-                    f"{failure}; server requested a wait beyond {MAX_RETRY_WAIT}s",
-                    stop_batch=True,
-                )
-            sleep(delay)
-        raise AssertionError("Retry count must be non-negative")
+        return self._document(request_json(request, self.timeout, self.retries))
 
     @staticmethod
     def _document(payload: dict) -> Document:
