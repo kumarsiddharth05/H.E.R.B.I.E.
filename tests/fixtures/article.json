@@ -1,0 +1,14 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "pages": [
+      {
+        "pageid": 42,
+        "ns": 0,
+        "title": "Fictional test article",
+        "lastrevid": 123,
+        "extract": "  Synthetic café text.  "
+      }
+    ]
+  }
+}

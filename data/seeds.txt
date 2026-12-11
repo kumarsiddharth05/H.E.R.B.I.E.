@@ -1,0 +1,13 @@
+# Canonical English Wikipedia titles, one per line.
+Doctor Doom
+Spider-Man
+Iron Man
+Thor (Marvel Comics)
+Thanos
+Scarlet Witch
+Fantastic Four
+Secret Wars
+Secret Wars (2015 comic book)
+The Infinity Gauntlet
+Marvel Cinematic Universe
+Avengers: Infinity War

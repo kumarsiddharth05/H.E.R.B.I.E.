@@ -1,0 +1,48 @@
+# H.E.R.B.I.E. engineering instructions
+
+Implement only the module explicitly authorized by the user. Preserve behavior
+and interfaces approved in earlier modules. Record significant architecture
+decisions, implementation status, and actual verification results in `docs/`.
+
+## Approved architecture and development order
+
+1. Establish the repository, source policy, provenance contract and acquisition
+   prototype. This is Module 1.
+2. After explicit authorization, define continuity-aware entities, normalize
+   approved source material, and evaluate coverage and provenance.
+3. After explicit authorization for each stage, add remote hybrid retrieval,
+   grounded generation, conversational memory and bounded agentic reasoning,
+   then expose the approved application interfaces. Detailed scope and numbering
+   beyond Module 1 require user approval.
+
+Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
+TypeScript for the frontend, Qdrant Cloud for vector storage, hosted
+all-MiniLM-L6-v2 for dense embeddings, hosted BM25 for sparse retrieval,
+Reciprocal Rank Fusion and metadata filtering, SQLite for conversation
+persistence, and native Python for orchestration. Keep cloud model providers
+and model names configurable behind a provider-independent boundary.
+
+## Constraints
+
+- Execute all neural-network inference remotely. Never silently fall back to
+  local inference. Do not introduce LangChain, CrewAI, AutoGen, local LLMs,
+  PyTorch, CUDA, Ollama or local embedding models.
+- Never expose or commit API credentials. Keep generated corpora and restricted
+  source material out of version control.
+- Confirm reuse rights and automated-access permission independently. Respect
+  authentication, robots policies, rate limits, and access controls.
+- Preserve attribution, licenses, revision identifiers and document identity.
+  Represent unavailable metadata explicitly. Keep comics and MCU continuity
+  distinct and record uncertainty where the evidence is incomplete.
+- Never fabricate knowledge, citations or successful tests. Distinguish technical
+  failures from insufficient evidence and unavailable source content.
+
+## Verification and acceptance
+
+Use deterministic Pytest tests with mocked HTTP and local fixtures. Run Ruff
+linting and formatting checks. Execute live probes separately and record actual
+results, including blockers. CI runs only offline checks. Verify clean
+installation, document acquisition with licensing and provenance, durable local
+output, and tests before proposing Module 1 for review. Module 1 contains
+acquisition only. Future modules require explicit authorization and their own
+acceptance criteria.
