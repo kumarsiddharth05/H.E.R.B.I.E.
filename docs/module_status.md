@@ -343,6 +343,8 @@ conversation checks have moved to
 
 ## Module 8 — bounded orchestration, offline verified
 
+Module 8 is checkpointed at `c761c3b`.
+
 `herbie-agent` orchestrates typed entity, continuity, knowledge retrieval
 and source inspection tools. It decomposes compound questions and uses
 accumulated evidence to choose up to two additional search rounds. It
@@ -359,6 +361,26 @@ with two opt-in live retrieval skips. Ruff lint, formatting and
 `git diff --check` passed. An installed CLI smoke test verified stateless
 and conversational clarification with zero remote calls. The live
 agentic integration evaluation belongs to Module 11.
+
+## Module 9 — FastAPI backend, offline verified
+
+The API exposes health, dependency readiness, grounded chat, and
+conversation creation, listing, transcript reads and deletion. Chat
+supports stateless and persistent requests. The public contract keeps
+validated citations and attribution, continuity, clarification and
+abstention. Overlapping turns use the existing SQLite revision check.
+Stale or failed turns cannot add a partial transcript.
+
+The offline regression suite passed 207 tests, with two opt-in live
+retrieval tests skipped. Ruff lint, formatting and `git diff --check`
+passed. The local Uvicorn smoke test verified liveness, intentional
+unready status with provider credentials disabled, OpenAPI, and a
+conversation lifecycle including a persisted clarification. Mocked
+API tests verified grounded citations, concurrent commits, timeouts,
+quota exhaustion and provider unavailability.
+
+Live API inference and readiness against configured cloud dependencies
+remain in [Module 11 acceptance](#module-11--final-integration-acceptance).
 
 ## Module 11 — final integration acceptance
 
@@ -381,3 +403,7 @@ component benchmark only when a material change makes it relevant.
   approved action and resource bounds. Verify provenance, handling of
   ambiguous and unsupported requests, timeouts and provider failures.
   Record the live outcome separately from mocked orchestration tests.
+- **API integration.** Verify readiness against the configured index and
+  run a bounded grounded conversation through the public API. Check that
+  the public response preserves valid citations, continuity, and the
+  expected persistence and error behavior.

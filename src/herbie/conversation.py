@@ -1,7 +1,7 @@
 """Persist isolated, ordered conversations separately from the knowledge corpus."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,6 +16,14 @@ SCHEMA_VERSION = 1
 
 class ConversationError(ValueError):
     """An unknown conversation, incompatible store, or stale turn."""
+
+
+class ConversationNotFound(ConversationError):
+    """No conversation exists at the requested identity."""
+
+
+class ConversationConflict(ConversationError):
+    """The conversation advanced since the turn's snapshot."""
 
 
 @dataclass(frozen=True)
@@ -57,7 +65,7 @@ class ConversationStore:
         self, *, write: bool = False, initialize: bool = False
     ) -> Iterator[sqlite3.Connection]:
         if not initialize and not self.path.is_file():
-            raise ConversationError("Conversation store does not exist")
+            raise ConversationNotFound("Conversation store does not exist")
         mode = "rwc" if initialize else "rw" if write else "ro"
         with closing(
             sqlite3.connect(f"{self.path.resolve().as_uri()}?mode={mode}", uri=True)
@@ -118,8 +126,12 @@ class ConversationStore:
             "SELECT id, created_at, revision FROM conversations WHERE id = ?", (conversation_id,)
         ).fetchone()
         if row is None:
-            raise ConversationError("Conversation was not found")
+            raise ConversationNotFound("Conversation was not found")
         return Conversation(**row)
+
+    def initialize(self) -> None:
+        with self._transaction(write=True, initialize=True):
+            pass
 
     def create(self) -> Conversation:
         conversation = Conversation(str(uuid4()), datetime.now(UTC).isoformat(), 0)
@@ -130,16 +142,32 @@ class ConversationStore:
             )
         return conversation
 
+    def list_conversations(
+        self, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Conversation], int]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("invalid conversation page")
+        if not self.path.is_file():
+            return [], 0
+        with self._transaction() as db:
+            total = db.execute("SELECT count(*) FROM conversations").fetchone()[0]
+            rows = db.execute(
+                "SELECT * FROM conversations ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return [Conversation(**row) for row in rows], total
+
     def read(
-        self, conversation_id: str, *, limit: int = 50
+        self, conversation_id: str, *, limit: int = 50, offset: int = 0
     ) -> tuple[Conversation, list[StoredMessage]]:
-        if not 1 <= limit <= 200:
-            raise ValueError("transcript limit must be between 1 and 200 messages")
+        if not 1 <= limit <= 200 or offset < 0:
+            raise ValueError("invalid transcript page")
         with self._transaction() as db:
             conversation = self._conversation(db, conversation_id)
             rows = db.execute(
-                "SELECT * FROM messages WHERE conversation_id = ? ORDER BY position DESC LIMIT ?",
-                (conversation_id, limit),
+                "SELECT * FROM messages WHERE conversation_id = ? "
+                "ORDER BY position DESC LIMIT ? OFFSET ?",
+                (conversation_id, limit, offset),
             ).fetchall()
         return conversation, [StoredMessage(**row) for row in reversed(rows)]
 
@@ -172,6 +200,7 @@ class ConversationStore:
         continuity: str | None,
         answer: str,
         status: str,
+        check_active: Callable[[], object] | None = None,
     ) -> tuple[StoredMessage, StoredMessage]:
         created_at = datetime.now(UTC).isoformat()
         position = conversation.revision * 2 + 1
@@ -198,9 +227,13 @@ class ConversationStore:
             status,
         )
         with self._transaction(write=True) as db:
+            if check_active is not None:
+                check_active()
             current = self._conversation(db, conversation.id)
             if current.revision != conversation.revision:
-                raise ConversationError("Conversation advanced during the request. Retry the turn.")
+                raise ConversationConflict(
+                    "Conversation advanced during the request. Retry the turn."
+                )
             for message in (user, assistant):
                 db.execute(
                     """INSERT INTO messages VALUES
@@ -211,6 +244,8 @@ class ConversationStore:
             db.execute(
                 "UPDATE conversations SET revision = revision + 1 WHERE id = ?", (current.id,)
             )
+            if check_active is not None:
+                check_active()
         return user, assistant
 
     def delete(self, conversation_id: str) -> None:
@@ -219,4 +254,4 @@ class ConversationStore:
                 db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,)).rowcount
                 == 0
             ):
-                raise ConversationError("Conversation was not found")
+                raise ConversationNotFound("Conversation was not found")

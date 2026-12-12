@@ -36,7 +36,7 @@ def wait_for(check: Callable[[], bool], description: str) -> None:
 
 
 @contextmanager
-def connect(timeout: int):
+def connect(timeout: float, *, check_active: Callable[[], object] | None = None):
     local = dotenv_values(".env", interpolate=False)
     names = ("UPSTASH_VECTOR_REST_URL", "UPSTASH_VECTOR_REST_TOKEN")
     url, token = [(os.getenv(name, local.get(name) or "")).strip() for name in names]
@@ -68,6 +68,8 @@ def connect(timeout: int):
     # SDK 0.8 has no public timeout or response-hook configuration.
     index._client.timeout = httpx.Timeout(timeout, connect=min(timeout, 10))
     index._client.event_hooks["response"].append(httpx.Response.raise_for_status)
+    if check_active is not None:
+        index._client.event_hooks["request"].append(lambda _: check_active())
     with index._client:
         yield index
 

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from herbie import agent_cli
+from herbie import agent_cli, agent_runtime
 from herbie.agent import AgentLimits, run_agent
 from herbie.conversation import ConversationStore
 from herbie.index_corpus import point_id
@@ -313,7 +313,9 @@ def test_cli_cannot_activate_an_unqualified_automatic_fallback(monkeypatch, caps
     primary = Target("groq", "openai/gpt-oss-120b", Drafts())
     alternative = Target("nvidia", "unqualified", Drafts())
     monkeypatch.setattr(agent_cli, "registry", lambda _: ("corpus", NAMES))
-    monkeypatch.setattr(agent_cli, "rag_targets", lambda *_args, **_kwargs: (primary, alternative))
+    monkeypatch.setattr(
+        agent_runtime, "rag_targets", lambda *_args, **_kwargs: (primary, alternative)
+    )
 
     def cloud_answer(query, owner, selected, limits, settings, names):
         assert selected == (primary,)
@@ -357,9 +359,9 @@ def test_agent_cli_can_continue_conversation_with_fresh_evidence(monkeypatch, tm
         yield object()
 
     monkeypatch.setattr(agent_cli, "registry", lambda _: ("owned-corpus", NAMES))
-    monkeypatch.setattr(agent_cli, "connect", connect)
-    monkeypatch.setattr(agent_cli, "UpstashIndex", MockIndex)
-    monkeypatch.setattr(agent_cli, "rag_targets", lambda *_args, **_kwargs: targets(model))
+    monkeypatch.setattr(agent_runtime, "connect", connect)
+    monkeypatch.setattr(agent_runtime, "UpstashIndex", MockIndex)
+    monkeypatch.setattr(agent_runtime, "rag_targets", lambda *_args, **_kwargs: targets(model))
     assert (
         agent_cli.main(
             [

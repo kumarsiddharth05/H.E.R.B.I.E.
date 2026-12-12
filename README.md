@@ -249,6 +249,40 @@ The generation count includes fallback and repair. `herbie-ask` and
 Outstanding live evaluations are tracked in
 [Module 11 acceptance](docs/module_status.md#module-11--final-integration-acceptance).
 
+## Run the local API
+
+Start Uvicorn from the repository root. The API uses the same knowledge
+database, conversation store and cloud-provider policy as the agent CLI.
+The local service permits access to its configured conversation store, so
+keep this setup bound to loopback for trusted local use.
+
+```powershell
+.venv/Scripts/python.exe -m uvicorn herbie.api:app --host 127.0.0.1 --port 8000
+```
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Process liveness |
+| `GET /ready` | SQLite, Upstash metadata and local inference configuration |
+| `POST /api/v1/chat` | Grounded answer, clarification or abstention |
+| `POST /api/v1/conversations` | Create an empty conversation |
+| `GET /api/v1/conversations` | List conversations with `limit` and `offset` |
+| `GET /api/v1/conversations/{id}` | Read one conversation and a page of messages |
+| `DELETE /api/v1/conversations/{id}` | Delete the conversation and its messages |
+
+OpenAPI JSON is served at `/openapi.json`, with interactive documentation
+at `/docs`. A chat request contains `message` and optional `continuity`
+and `conversation_id`. Omitting the ID runs a stateless turn. Message
+offsets count back from the newest message, and each page displays its
+messages in chronological order. API errors use an `error` object with a
+code, a public message and optional validation locations. Quota, timeout,
+and stale-conversation failures return HTTP 429, 504, and 409 respectively.
+
+Set API database paths, timeouts, in-flight limits and specific CORS
+origins through the settings in [the environment template](.env.example).
+`/ready` returns 503 for unavailable dependencies. Its inference check
+verifies configuration without generating text or checking live quota.
+
 ## Repository structure
 
 ```text
@@ -256,12 +290,12 @@ AGENTS.md                      Persistent engineering instructions
 README.md                      Installation and operation
 pyproject.toml                 Build, CLI, development dependencies and tools
 .gitignore                     Secrets, local tools and output exclusions
-.env.example                   Wikimedia contact configuration
+.env.example                   Source, cloud provider and API settings
 .github/workflows/ci.yml        Offline Python 3.12 checks
 docs/architecture.md           Decisions, data flow and boundaries
-docs/module_status.md          Results, limitations and Module 2 recommendations
+docs/module_status.md          Module results, limitations and integration acceptance
 docs/source_feasibility.md      Source policies, access evidence and decisions
-src/herbie/                    Acquisition, ingestion, indexing, retrieval and generation
+src/herbie/                    Knowledge pipeline, grounded agent, conversations and API
 tests/                         Deterministic tests and synthetic fixtures
 data/                          Seed titles and ignored local output
 ```

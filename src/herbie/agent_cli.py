@@ -4,59 +4,20 @@ import argparse
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
-from time import perf_counter
 
 import httpx
 
-from herbie.agent import AgentLimits, AgentRun, plan_agent, run_agent
-from herbie.ask_cli import DEFAULT_DB, print_answer, rag_targets
+from herbie.agent import AgentLimits
+from herbie.agent_runtime import cloud_answer as _cloud_answer
+from herbie.agent_runtime import qualified_targets
+from herbie.ask_cli import DEFAULT_DB, print_answer
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationStore, HistoryBudget
-from herbie.llm import generate
-from herbie.llm_config import ADAPTERS, DEFAULT_MODELS, environment
+from herbie.llm_config import ADAPTERS, environment
 from herbie.query_resolution import registry
-from herbie.rag import DEFAULT_OUTPUT_TOKENS, RagSettings, ground
+from herbie.rag import DEFAULT_OUTPUT_TOKENS, RagSettings
 from herbie.records import canonical_json
 from herbie.retrieval import prepare
-from herbie.upstash_index import UpstashIndex, connect
-from herbie.vector_store import CloudError
-
-
-def _cloud_answer(query, owner, targets, limits, settings, names):
-    start = perf_counter()
-    plan = plan_agent(query, names)
-    if plan.clarification:
-        return run_agent(
-            query, None, targets, limits=limits, settings=settings, names=names, plan=plan
-        )
-    store = None
-    try:
-        if not owner:
-            raise CloudError("SQLite has no indexed corpus ownership ID")
-        with connect(settings.timeout) as client:
-            store = UpstashIndex(client, retries=0)
-            store.ensure_collection(owner, create=False)
-            return run_agent(
-                query,
-                store,
-                targets,
-                limits=limits,
-                settings=settings,
-                prior_retrieval_requests=store.request_count,
-                prior_retrieval_ms=(perf_counter() - start) * 1000,
-                names=names,
-                plan=plan,
-            )
-    except CloudError as exc:
-        query.status, query.error = "technical_failure", str(exc)
-        rag = ground(
-            query,
-            lambda request: generate(request, ()),
-            settings,
-            retrieval_ms=(perf_counter() - start) * 1000,
-            retrieval_requests=store.request_count if store else 0,
-        )
-        return AgentRun(rag, limits, parts=plan.parts)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,20 +49,12 @@ def main(argv: list[str] | None = None) -> int:
         history_budget = HistoryBudget(args.history_turns, args.history_bytes)
         owner, names = registry(args.knowledge_db)
         with httpx.Client(follow_redirects=False) as client:
-            primary, *alternatives = rag_targets(
+            targets = qualified_targets(
                 client,
                 environment(),
                 provider=args.provider,
                 model=args.model,
                 fallback=args.fallback,
-            )
-            targets = (
-                primary,
-                *(
-                    target
-                    for target in alternatives
-                    if target.provider == "groq" and target.model == DEFAULT_MODELS["groq"]
-                ),
             )
             run = None
 

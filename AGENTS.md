@@ -23,6 +23,8 @@ decisions, implementation status, and actual verification results in `docs/`.
 8. Orchestrate typed, read-only evidence tools. Decompose multi-part queries,
    refine evidence within two additional retrieval rounds, and trace scope
    and termination. Reuse the grounded answer and conversation contracts.
+9. Expose the existing services through typed FastAPI endpoints. Bound blocking
+   work and return public response models with server-owned provider settings.
    Further modules require authorization and approved scope.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and

@@ -9,11 +9,14 @@ description = "H.E.R.B.I.E. knowledge acquisition, ingestion, and cloud indexing
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.115.6,<1",
     "httpx>=0.27,<1",
     "jsonschema>=4.23,<5",
+    "pydantic>=2.10,<3",
     "python-dotenv>=1,<2",
     "referencing>=0.35,<1",
     "upstash-vector>=0.8.1,<0.9",
+    "uvicorn>=0.34,<1",
 ]
 
 [project.optional-dependencies]

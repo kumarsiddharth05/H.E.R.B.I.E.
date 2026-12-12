@@ -367,3 +367,36 @@ from validated passages already in memory. It issues no network request.
 Module 11 owns live end-to-end acceptance. GPT-OSS 120B on Groq is the
 default, and the agent's automatic alternatives are limited to the
 qualified Groq route.
+
+## Module 9 FastAPI backend
+
+The FastAPI application exposes the reusable agent runtime and SQLite
+conversation service. Pydantic models define the public message,
+continuity, answer, claim and citation contracts and generate OpenAPI
+documentation. The response mapper retains citation references, URLs,
+revision and license metadata. Provider diagnostics, effective queries,
+execution traces, credentials and storage paths remain server-side.
+
+- `/health` reports liveness. `/ready` checks the writable conversation
+  store, indexed knowledge registry, read-only Upstash configuration
+  and local inference setup. It sends no generation request. Missing
+  readiness dependencies produce typed unavailability statuses.
+- Requests without a conversation ID are stateless. Persistent turns
+  reuse the bounded memory resolver and the SQLite snapshot revision
+  check. Session writes are atomic. A concurrent turn that has advanced
+  the same snapshot produces HTTP 409. Quota or provider failures return
+  public errors before saving a turn.
+- Async chat and readiness routes use bounded worker admission for
+  blocking SQLite and provider operations. A timed-out worker retains
+  its slot until it exits. Expiration is checked before provider calls
+  and at the conversation transaction boundary. An in-flight blocking
+  operation may still finish after the HTTP deadline. Conversation CRUD
+  uses FastAPI's synchronous route workers. List and transcript pages
+  are bounded and read their totals and records in a single snapshot.
+- Provider and agent budgets remain server-owned. API clients supply a
+  question and optional conversation ID and continuity. CORS origins are
+  configured explicitly through environment settings. The installed
+  server supports local loopback operation without extra infrastructure.
+
+Module 11 owns live API integration verification through the final
+grounded conversation path.

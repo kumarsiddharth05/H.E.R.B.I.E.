@@ -192,6 +192,7 @@ def ask_turn(
     *,
     budget: HistoryBudget = DEFAULT_HISTORY,
     requested: str | None = None,
+    check_active: Callable[[], object] | None = None,
 ) -> ChatTurn:
     snapshot, previous = store.history(conversation_id, budget)
     resolution = resolve_followup(question, names, previous, requested)
@@ -210,5 +211,6 @@ def ask_turn(
         continuity=resolution.continuity,
         answer=text,
         status=status,
+        check_active=check_active,
     )
     return ChatTurn(conversation_id, user.id, assistant.id, status, text, resolution, rag)
