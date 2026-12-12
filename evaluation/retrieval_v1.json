@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "doom-debut",
+      "kind": "direct",
+      "query": "In which issue did Doctor Doom debut?",
+      "relevant": [
+        "b1f051e92e5d0980e5c876462bf95c778e85221187586498b356a3bd3a2f9264"
+      ],
+      "entities": [
+        "wikidata:Q430178"
+      ],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "peter-origin",
+      "kind": "alias",
+      "query": "What gave Peter Parker his spider powers?",
+      "relevant": [
+        "5343399d15c5156015ec7fa8d9a23fdcf1e58e82de05d64d70be2ca3fb193692"
+      ],
+      "entities": [
+        "wikidata:Q79037"
+      ],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "doom-mask",
+      "kind": "alias",
+      "query": "Why does Victor von Doom wear a metal mask?",
+      "relevant": [
+        "b225758f7d6da4f7b80d3a90b58bdbdbb9ade15b4c6c0236854cc01a30f9db15"
+      ],
+      "entities": [
+        "wikidata:Q430178"
+      ],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "iron-debut",
+      "kind": "issue",
+      "query": "Who created Iron Man, introduced in Tales of Suspense #39?",
+      "relevant": [
+        "7d35bf713727a711650411d1e55327b615a826d661d56c6e38b46b7e12f25933"
+      ],
+      "entities": [
+        "wikipedia:en.wikipedia.org:67055"
+      ],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "doom-iron",
+      "kind": "multi_entity",
+      "query": "Which Marvel villain has fought both Spider-Man and Iron Man?",
+      "relevant": [
+        "2e0c9b169f9b2bbf034ee44c168ed34bff3274d70c987e67b2390f2c3171f709"
+      ],
+      "entities": [
+        "wikidata:Q79037",
+        "wikipedia:en.wikipedia.org:67055"
+      ],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "wanda-mcu",
+      "kind": "continuity",
+      "query": "Who plays Scarlet Witch in the MCU and where did she debut?",
+      "relevant": [
+        "e496577925195b22ff020327e5815fbe3f0fc0594bae456188dabc38abc24001"
+      ],
+      "entities": [
+        "wikidata:Q929285"
+      ],
+      "filter": "mcu",
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "spider-mcu",
+      "kind": "mixed_evidence",
+      "query": "Who plays Spider-Man in the MCU?",
+      "relevant": [
+        "2ff54f82ef13a44827442d4d894c6a688dee31c1f528c6c3c57044c5ecef95a6"
+      ],
+      "entities": [
+        "wikidata:Q79037"
+      ],
+      "filter": "mcu",
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "thor-comics",
+      "kind": "continuity",
+      "query": "Who created Thor in Marvel Comics?",
+      "relevant": [
+        "dd602092db9a4016e7eaa9912d0b65b677c593cecd4951eb0fc8d17f628a2b85"
+      ],
+      "entities": [
+        "wikidata:Q717588"
+      ],
+      "filter": "marvel_comics",
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "earth",
+      "kind": "universe",
+      "query": "Who was integrated into Earth-616 from the Ultimate Universe?",
+      "relevant": [
+        "20316c09f4a6b74aea18997ed88720ab20c903520c23ae401dabb5c6a6aae6e6"
+      ],
+      "entities": [],
+      "filter": null,
+      "universes": [
+        "Earth-616"
+      ],
+      "ambiguous": []
+    },
+    {
+      "id": "wars",
+      "kind": "ambiguous",
+      "query": "What are the Marvel Secret Wars crossovers of the same name?",
+      "relevant": [
+        "27e91bffb725c989a0c0f988d74a2515478d670230f175c5dfe5bc9535ee54cd",
+        "8db51c26d1c92701146cf7edf8e83fa9732db728d8b0cf15757ab42a5268d7af"
+      ],
+      "entities": [],
+      "filter": null,
+      "universes": [],
+      "ambiguous": [
+        "wikipedia:en.wikipedia.org:87987",
+        "wikipedia:en.wikipedia.org:45469690"
+      ]
+    },
+    {
+      "id": "gauntlet",
+      "kind": "paraphrase",
+      "query": "Which cosmic villain already possesses six gems at the start of the story and wants to impress Death?",
+      "relevant": [
+        "dcc043aff640b48f11f3275c5a43b0caaf36c0c0003df4506e635267ce9d689e"
+      ],
+      "entities": [],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    },
+    {
+      "id": "doom-unavailable",
+      "kind": "unsupported",
+      "query": "What is Doctor Doom's password in Earth-1610?",
+      "relevant": [],
+      "entities": [
+        "wikidata:Q430178"
+      ],
+      "filter": null,
+      "universes": [
+        "Earth-1610"
+      ],
+      "ambiguous": []
+    },
+    {
+      "id": "weather",
+      "kind": "out_of_domain",
+      "query": "How do monsoons form in South Asia?",
+      "relevant": [],
+      "entities": [],
+      "filter": null,
+      "universes": [],
+      "ambiguous": []
+    }
+  ]
+}

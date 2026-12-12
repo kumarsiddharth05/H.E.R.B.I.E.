@@ -102,6 +102,36 @@ in the process environment, and pass `--provider qdrant` to the same CLI.
 The development install above includes both adapters so the full regression
 suite can run offline.
 
+## Search the indexed corpus
+
+```powershell
+.venv/Scripts/herbie-search.exe --db data/module2-smoke.sqlite "Who plays Spider-Man in the MCU?"
+.venv/Scripts/herbie-search.exe --db data/module2-smoke.sqlite --json --continuity marvel_comics "Who created Thor?"
+```
+
+The CLI uses the Upstash settings described above and opens SQLite in
+read-only mode. By default it requests 20 hybrid RRF candidates and
+returns up to six passages. Use `--candidates`, `--limit`, `--mode`
+(`hybrid`, `dense`, `sparse`) and `--fusion` (`rrf`, `dbsf`) to compare
+behavior. An explicit medium filter retains mixed passages. An
+`Earth-<number>` filter checks literal mentions among the candidates.
+It does not assert that the entire passage belongs to that universe.
+The versioned JSON distinguishes `ok`, `empty`, and `technical_failure`.
+Scores express provider ranking and are not factual confidence.
+
+Run the separately opted-in live integration test or the labeled benchmark:
+
+```powershell
+$env:HERBIE_LIVE_SEARCH = '1'
+.venv/Scripts/python.exe -m pytest -q tests/test_retrieval.py -k live_search
+Remove-Item Env:HERBIE_LIVE_SEARCH
+.venv/Scripts/python.exe evaluation/run_retrieval.py --output data/retrieval-benchmark-v1.json
+```
+
+The benchmark uses the saved 36-chunk corpus and requests all four retrieval
+configurations. See [benchmark results](docs/retrieval_benchmark.md) for
+scope and limitations.
+
 ## Repository structure
 
 ```text

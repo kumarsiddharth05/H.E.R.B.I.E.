@@ -12,10 +12,9 @@ decisions, implementation status, and actual verification results in `docs/`.
    approved source material, and evaluate coverage and provenance.
 3. Connect authoritative SQLite chunks to Upstash Vector with hosted dense
    and sparse inference and incremental reconciliation. Keep Qdrant optional.
-4. After explicit authorization for each stage, add remote hybrid retrieval,
-   grounded generation, conversational memory and bounded agentic reasoning,
-   then expose the approved application interfaces. Detailed scope and numbering
-   beyond Module 1 require user approval.
+4. Add read-only remote hybrid retrieval, deterministic entity resolution,
+   continuity-aware filtering and a labeled retrieval benchmark.
+5. Subsequent modules require explicit authorization and approved scope.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
 TypeScript for the frontend, Upstash Vector as the primary vector store,

@@ -155,4 +155,25 @@ cleaned up. The main corpus remained intact.
 All 69 regression tests passed on Python 3.12.16. Ruff lint and formatting
 checks passed. The rebuilt package passed installed CLI offline preflight.
 The Qdrant MiniLM tokenizer is exercised only by the Qdrant adapter. CI
-is configured for both adapters. Hosted CI has not run. Module 4 has not begun.
+is configured for both adapters. Hosted CI has not run.
+
+## Module 4 — completed
+
+Module 4 adds read-only `herbie-search`, registry-based identity resolution,
+continuity evidence and filters, hosted dense/sparse/hybrid retrieval,
+passage deduplication, and result schema v1. The live Upstash benchmark
+matched all labeled evidence within five ranks for eleven supported
+questions across four configurations. Both unsupported or out-of-domain
+questions still returned neighbors in every mode.
+[Methodology and results](retrieval_benchmark.md)
+
+The complete offline regression suite passed 82 tests with two opt-in
+live cases skipped. Both live cases passed separately, and the SQLite
+checksum remained unchanged. Ruff lint and formatting checks passed.
+The checkpoint regression rerun reproduced 82 passes and two opt-in
+skips. The published benchmark and its lead-only coverage limits are
+preserved.
+
+Module 3's indexing behavior and corpus identifiers remain compatible
+with the accepted checkpoint. No retrieval operation writes to the
+index or corpus. Module 5 has not begun.

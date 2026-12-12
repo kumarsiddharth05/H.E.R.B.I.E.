@@ -18,6 +18,7 @@ qdrant = ["qdrant-client>=1.20,<2", "tokenizers>=0.21,<1"]
 herbie-acquire = "herbie.cli:main"
 herbie-ingest = "herbie.ingest_cli:main"
 herbie-index = "herbie.index_cli:main"
+herbie-search = "herbie.search_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

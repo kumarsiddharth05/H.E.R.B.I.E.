@@ -19,3 +19,4 @@ jobs:
       - run: herbie-acquire --help
       - run: herbie-ingest --help
       - run: herbie-index --help
+      - run: herbie-search --help

@@ -145,3 +145,37 @@ UTF-8 budget. The primary adapter never loads the MiniLM tokenizer.
 [Upstash metadata filtering](https://upstash.com/docs/vector/features/metadatafiltering) ·
 [Upstash range](https://upstash.com/docs/vector/api/endpoints/range) ·
 [Qdrant hosted inference](https://qdrant.tech/documentation/embeddings/qdrant-cloud-inference/)
+
+## Module 4 retrieval
+
+The CLI opens the existing SQLite registry read-only and queries the owned
+Upstash namespace through the retrieval extension of the vector-store
+interface. It verifies configuration once per invocation. A successful CLI
+search normally uses one index-info request and one hosted query. The
+benchmark shares the index-info request across all configurations.
+
+- Query normalization uses NFC and whitespace normalization. Matching uses
+  longest whole-word registry spans with case and punctuation folding
+  applied only to comparisons. The provider receives the normalized
+  wording, including issue numbers and Earth identifiers. Unique aliases
+  can append a canonical name. Shared names and unverified variant
+  qualifiers retain candidate identities. Registry matches refer to the
+  indexed subject and do not assign a particular timeline to a character.
+- A single explicit medium can restrict metadata to that medium or mixed
+  passages. Ambiguous identities, multiple detected media, and detected
+  Earth identifiers suppress automatic filters. Entity IDs are not hard
+  filters because they identify the article subject and do not cover
+  mentions in other articles. An explicitly requested Earth filter
+  matches literal identifiers in the returned candidate text. Earth-616
+  does not map implicitly to MCU or Marvel Comics.
+- Upstash provides dense, sparse and hybrid modes with RRF or DBSF for
+  hybrid. Ranking preserves provider order and raw scores. Selection
+  removes repeated IDs and exact or near-identical five-word sequences
+  within the same source, revision and section. Distinct sources and
+  passages that share only the ingestion overlap are retained.
+- Result schema v1 retains the original, normalized and submitted
+  queries, identity candidates, detected continuity, applied filter,
+  provider mode and rank, passage content and provenance. Empty
+  results and technical failures are distinct states. A nearest-neighbor
+  result does not establish relevance, corpus support or factual
+  confidence. The search CLI does not generate answers.

@@ -12,11 +12,11 @@ import httpx
 from dotenv import dotenv_values
 from upstash_vector import Index, Vector
 from upstash_vector.errors import UpstashError
-from upstash_vector.types import Data, FetchResult, QueryMode
+from upstash_vector.types import Data, FetchResult, FusionAlgorithm, QueryMode
 
 from herbie.index_corpus import INDEX_SCHEMA_VERSION, UPSTASH_TOKEN_LIMIT, point_id
 from herbie.records import canonical_json, sha256
-from herbie.vector_store import CloudError
+from herbie.vector_store import CloudError, Fusion, SearchHit, SearchMode
 from herbie.wikipedia import MAX_RETRY_WAIT, retry_delay
 
 DIMENSIONS = 1536
@@ -95,12 +95,14 @@ class UpstashIndex:
         self.client = client
         self.retries = retries
         self.namespace = ""
+        self.request_count = 0
 
     def call[T](self, operation: str, fn: Callable[[], T]) -> T:
         for attempt in range(self.retries + 1):
             status = None
             after = None
             try:
+                self.request_count += 1
                 return fn()
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
@@ -195,7 +197,16 @@ class UpstashIndex:
         )
         return {point.id: point for point in records if point is not None}
 
-    def query(self, text: str, *, filter_expression: str, top_k: int = 5):
+    def query(
+        self,
+        text: str,
+        *,
+        filter_expression: str,
+        top_k: int = 5,
+        mode: SearchMode = "hybrid",
+        fusion: Fusion | None = None,
+        include_data: bool = False,
+    ):
         validate_text(text)
         return self.call(
             "Query hosted hybrid index",
@@ -203,11 +214,28 @@ class UpstashIndex:
                 data=text,
                 top_k=top_k,
                 include_metadata=True,
+                include_data=include_data,
                 filter=filter_expression,
-                query_mode=QueryMode.HYBRID,
+                query_mode=QueryMode(mode.upper()),
+                fusion_algorithm=FusionAlgorithm(fusion.upper()) if fusion else None,
                 namespace=self.namespace,
             ),
         )
+
+    def search(
+        self, text: str, *, filter_expression: str, top_k: int, mode: SearchMode, fusion: Fusion
+    ) -> list[SearchHit]:
+        records = self.query(
+            text,
+            filter_expression=filter_expression,
+            top_k=top_k,
+            mode=mode,
+            fusion=fusion if mode == "hybrid" else None,
+            include_data=True,
+        )
+        if not isinstance(records, list):
+            raise CloudError("Malformed Upstash query response")
+        return [SearchHit(row.id, row.score, row.metadata, row.data) for row in records]
 
     def put(self, records: list[Data] | list[Vector], expected: dict[str, dict]) -> None:
         attempted = False
