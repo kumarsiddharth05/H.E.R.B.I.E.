@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 
+from herbie.assistant_response import AssistantResponse
+from herbie.conversation import TITLE_LIMIT
 from herbie.llm_config import environment
 from herbie.query_resolution import continuity, normalize
 
@@ -119,10 +121,25 @@ class ConversationResponse(BaseModel):
     id: UUID4
     created_at: datetime
     revision: int
+    title: str | None
 
 
 class ConversationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class ConversationRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=TITLE_LIMIT)
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Title must contain visible text")
+        return value
 
 
 class MessageResponse(BaseModel):
@@ -134,6 +151,7 @@ class MessageResponse(BaseModel):
     position: int
     created_at: datetime
     status: str | None
+    response: AssistantResponse | None = None
 
 
 class PageInfo(BaseModel):
@@ -154,57 +172,8 @@ class ConversationDetail(BaseModel):
     pagination: PageInfo
 
 
-class ContinuityResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    media: tuple[str, ...]
-    universes: tuple[str, ...]
-    status: str
-    explicit_filter: str | None
-
-
-class CitationResponse(BaseModel):
-    id: str
-    title: str | None
-    source_url: str
-    revision_id: int | None
-    continuity: str
-    section: str | None
-    license: str | None
-    license_url: str | None
-    attribution: str | None
-    attribution_url: str | None
-
-
-class ClaimResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    text: str
-    kind: Literal["fact", "inference"]
-    refs: tuple[str, ...]
-
-
-ChatStatus = Literal[
-    "supported",
-    "partial",
-    "insufficient",
-    "ambiguous",
-    "conflicting",
-    "speculative",
-    "out_of_domain",
-    "clarification_needed",
-]
-
-
-class ChatResponse(BaseModel):
-    status: ChatStatus
+class ChatResponse(AssistantResponse):
     answer: str
     conversation_id: UUID4 | None = None
     user_message_id: UUID4 | None = None
     assistant_message_id: UUID4 | None = None
-    continuity: ContinuityResponse | None = None
-    clarification: str | None = None
-    abstained: bool = False
-    claims: list[ClaimResponse] = Field(default_factory=list)
-    citations: list[CitationResponse] = Field(default_factory=list)
-    unanswered: tuple[str, ...] = ()

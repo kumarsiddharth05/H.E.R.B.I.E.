@@ -11,7 +11,13 @@ from uuid import uuid4
 from herbie.records import canonical_json
 
 APPLICATION_ID = 0x48455243
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+TITLE_LIMIT = 80
+
+
+def question_title(question: str) -> str:
+    title = " ".join(question.split())
+    return title if len(title) <= TITLE_LIMIT else title[: TITLE_LIMIT - 1].rstrip() + "…"
 
 
 class ConversationError(ValueError):
@@ -31,6 +37,7 @@ class Conversation:
     id: str
     created_at: str
     revision: int
+    title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,7 @@ class StoredMessage:
     effective_query: str | None
     continuity: str | None
     status: str | None
+    response_json: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,27 +75,31 @@ class ConversationStore:
         if not initialize and not self.path.is_file():
             raise ConversationNotFound("Conversation store does not exist")
         mode = "rwc" if initialize else "rw" if write else "ro"
-        with closing(
-            sqlite3.connect(f"{self.path.resolve().as_uri()}?mode={mode}", uri=True)
-        ) as db:
-            db.row_factory = sqlite3.Row
-            db.execute("PRAGMA foreign_keys = ON")
-            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            with db:
-                app = db.execute("PRAGMA application_id").fetchone()[0]
-                version = db.execute("PRAGMA user_version").fetchone()[0]
-                if (app, version) == (APPLICATION_ID, SCHEMA_VERSION):
+        while True:
+            with closing(
+                sqlite3.connect(f"{self.path.resolve().as_uri()}?mode={mode}", uri=True)
+            ) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("BEGIN" if mode == "ro" else "BEGIN IMMEDIATE")
+                with db:
+                    app = db.execute("PRAGMA application_id").fetchone()[0]
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                    if (app, version) == (APPLICATION_ID, 1):
+                        if mode == "ro":
+                            mode = "rw"
+                            continue
+                        self._upgrade(db)
+                    elif (
+                        initialize
+                        and (app, version) == (0, 0)
+                        and not db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+                    ):
+                        self._initialize(db)
+                    elif (app, version) != (APPLICATION_ID, SCHEMA_VERSION):
+                        raise ConversationError("Unsupported H.E.R.B.I.E. conversation store")
                     yield db
                     return
-                if (
-                    initialize
-                    and (app, version) == (0, 0)
-                    and not db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
-                ):
-                    self._initialize(db)
-                    yield db
-                    return
-                raise ConversationError("Unsupported H.E.R.B.I.E. conversation store")
 
     @staticmethod
     def _initialize(db: sqlite3.Connection) -> None:
@@ -97,7 +109,8 @@ class ConversationStore:
             CREATE TABLE conversations (
                 id TEXT PRIMARY KEY NOT NULL,
                 created_at TEXT NOT NULL,
-                revision INTEGER NOT NULL CHECK (revision >= 0)
+                revision INTEGER NOT NULL CHECK (revision >= 0),
+                title TEXT
             )
         """)
         db.execute("""
@@ -111,6 +124,7 @@ class ConversationStore:
                 effective_query TEXT,
                 continuity TEXT,
                 status TEXT,
+                response_json TEXT,
                 UNIQUE (conversation_id, position),
                 CHECK (
                     (role = 'user' AND position % 2 = 1 AND status IS NULL)
@@ -121,9 +135,21 @@ class ConversationStore:
         """)
 
     @staticmethod
+    def _upgrade(db: sqlite3.Connection) -> None:
+        db.execute("ALTER TABLE conversations ADD COLUMN title TEXT")
+        db.execute("ALTER TABLE messages ADD COLUMN response_json TEXT")
+        for row in db.execute("SELECT conversation_id, text FROM messages WHERE position = 1"):
+            db.execute(
+                "UPDATE conversations SET title = ? WHERE id = ?",
+                (question_title(row["text"]) or None, row["conversation_id"]),
+            )
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
     def _conversation(db: sqlite3.Connection, conversation_id: str) -> Conversation:
         row = db.execute(
-            "SELECT id, created_at, revision FROM conversations WHERE id = ?", (conversation_id,)
+            "SELECT id, created_at, revision, title FROM conversations WHERE id = ?",
+            (conversation_id,),
         ).fetchone()
         if row is None:
             raise ConversationNotFound("Conversation was not found")
@@ -137,7 +163,7 @@ class ConversationStore:
         conversation = Conversation(str(uuid4()), datetime.now(UTC).isoformat(), 0)
         with self._transaction(write=True, initialize=True) as db:
             db.execute(
-                "INSERT INTO conversations VALUES (?, ?, ?)",
+                "INSERT INTO conversations (id, created_at, revision) VALUES (?, ?, ?)",
                 (conversation.id, conversation.created_at, conversation.revision),
             )
         return conversation
@@ -177,7 +203,9 @@ class ConversationStore:
         with self._transaction() as db:
             conversation = self._conversation(db, conversation_id)
             rows = db.execute(
-                """SELECT * FROM messages WHERE conversation_id = ? AND role = 'user'
+                """SELECT id, conversation_id, position, role, text, created_at,
+                effective_query, continuity, status
+                FROM messages WHERE conversation_id = ? AND role = 'user'
                 ORDER BY position DESC LIMIT ?""",
                 (conversation_id, budget.turns),
             ).fetchall()
@@ -200,6 +228,7 @@ class ConversationStore:
         continuity: str | None,
         answer: str,
         status: str,
+        response_json: str | None = None,
         check_active: Callable[[], object] | None = None,
     ) -> tuple[StoredMessage, StoredMessage]:
         created_at = datetime.now(UTC).isoformat()
@@ -225,6 +254,7 @@ class ConversationStore:
             None,
             None,
             status,
+            response_json,
         )
         with self._transaction(write=True) as db:
             if check_active is not None:
@@ -238,15 +268,31 @@ class ConversationStore:
                 db.execute(
                     """INSERT INTO messages VALUES
                     (:id, :conversation_id, :position, :role, :text, :created_at,
-                     :effective_query, :continuity, :status)""",
+                     :effective_query, :continuity, :status, :response_json)""",
                     vars(message),
                 )
             db.execute(
-                "UPDATE conversations SET revision = revision + 1 WHERE id = ?", (current.id,)
+                "UPDATE conversations SET revision = revision + 1, title = coalesce(title, ?) "
+                "WHERE id = ?",
+                (question_title(question) or None, current.id),
             )
             if check_active is not None:
                 check_active()
         return user, assistant
+
+    def rename(self, conversation_id: str, title: str) -> Conversation:
+        title = " ".join(title.split())
+        if not 1 <= len(title) <= TITLE_LIMIT:
+            raise ValueError("Title must contain 1–80 characters")
+        with self._transaction(write=True) as db:
+            if (
+                db.execute(
+                    "UPDATE conversations SET title = ? WHERE id = ?", (title, conversation_id)
+                ).rowcount
+                == 0
+            ):
+                raise ConversationNotFound("Conversation was not found")
+            return self._conversation(db, conversation_id)
 
     def delete(self, conversation_id: str) -> None:
         with self._transaction(write=True) as db:

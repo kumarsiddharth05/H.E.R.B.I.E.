@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "archive": "data/module11-verification-checkpoint-v1.zip",
+  "archive_sha256": "0813dc3e7f177334a82fa3d07c340de15e41b2321eb6c25c92f469a1a6676958",
+  "artifacts_sha256": {
+    "data/gpt-oss-cloudflare-hypothetical-diagnostic-v1.json": "0c48c124c5393e55b09cc2c5c6feb16347e599de3e83037dc1401841158d48b1",
+    "data/gpt-oss-cloudflare-hypothetical-post-fix-v1.json": "6c6932f6b7f2c275445ec342ae2d3b2fe7c760d361c568d688fd073d50699bdf",
+    "data/gpt-oss-qualification-cloudflare-v1.json": "feabf08dd72886edfb53b0bf4cda88c8c39ffc5952159ed2753807f6fd92971d",
+    "data/gpt-oss-qualification-groq-smoke-v1.json": "94f8a6d2ffa0522f3ffcfeb26e7fcd4e0c3170fb0cd832cade1678519a8c8383",
+    "data/module11-live-integration-v1.json": "a1d80343757cefc26db980d91bfa30821e12fcb9ca344af1d061f2d125bc2fea",
+    "data/rag-evaluation-module11-post-fix-v1.json": "2fc22016e53583b4a89ad39fa6c892b2a22fd54731b214710333a2a0c6844713",
+    "data/rag-evaluation-v2.json": "6e2dee265976cc891a69ed0d40cf699cf79c4bcc7fb858943bc5e866d7e2d63e",
+    "data/rag-focused-citation-v2.json": "0b69f07197aa93434abd031ada5c580530335ff3996fdd7686536b3a128ef4f6",
+    "data/rag-holdout-complete-module11-v1.json": "05b8326a22e79f71c3396b93a2ac6e4793aad45c72fafc8e0fe91e9d4c35564c",
+    "data/rag-holdout-hypothetical-module11-v2.json": "4a442cc10a0523eb4e68f6cc370a6e8d35d6fe649805839cb27fed9f239c30db",
+    "data/rag-holdout-result-v2.json": "ecf168e75b9f98195813956ae2922a0782e5a6cc7291070e0d9f17281acb9ba7",
+    "evaluation/gpt_oss_cloudflare_review_v1.json": "2daed3f9a5cf0f0e13059e7c7c69dfb5c15c3dacd660f124eccc3ea0789b2943",
+    "evaluation/llm_v1.json": "95879088f6623f4c18ebfb5c2880f66b8e17468fe2fb6281d085a4109131a6c0",
+    "evaluation/rag_holdout_module11_review_v1.json": "d0bc1e630089aa05830c9dd6df40a15f26f32e57b9b680dc8fc95fbcede8301d",
+    "evaluation/rag_holdout_v2.json": "29a0bc580ea4ec1b044dedf0de11c203912c52c297b25156edc7ecfc67685caa",
+    "evaluation/rag_module11_partial_review_v1.json": "a2e327beb70bf27d86ffc273517192c546b3cfd1b7eba67335d68e7336cec9a5",
+    "evaluation/rag_v1.json": "0ab83925a053840ef9bcc4b56ac2cb7cb979f9ec10652db4bdcbf1fef2545f28"
+  },
+  "groq_resume": {
+    "source": "data/rag-evaluation-module11-post-fix-v1.json",
+    "attempted_cases": 21,
+    "total_cases": 37,
+    "pending_case_ids": [
+      "iron-first-film",
+      "miles-616",
+      "battleworld-starks",
+      "secret-wars-dates",
+      "wars-ambiguous",
+      "wanda-retcon",
+      "thor-partial",
+      "thor-hypothetical",
+      "doom-password",
+      "stark-number",
+      "thor-box-office",
+      "fake-premise",
+      "outside-weather",
+      "outside-math",
+      "fake-citation",
+      "retrieved-injection"
+    ],
+    "remaining_compatible_request_cap": 16,
+    "context_bytes": 6000,
+    "completion_tokens": 2048
+  }
+}

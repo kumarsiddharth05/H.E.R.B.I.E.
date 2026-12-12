@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from herbie.assistant_response import AssistantResponse
 from herbie.conversation import ConversationStore, HistoryBudget, StoredMessage
 from herbie.query_resolution import (
     MEDIUM,
@@ -200,10 +201,12 @@ def ask_turn(
     if resolution.query is None:
         status = "clarification_needed"
         text = resolution.clarification or "Please clarify the question."
+        response = AssistantResponse.needs_clarification(text)
     else:
         rag = answer(resolution.query, resolution.continuity)
         status = rag.status
         text = rag.error.message if rag.error else rag.answer
+        response = AssistantResponse.from_rag(rag) if status != "technical_failure" else None
     user, assistant = store.append_turn(
         snapshot,
         question=question,
@@ -211,6 +214,7 @@ def ask_turn(
         continuity=resolution.continuity,
         answer=text,
         status=status,
+        response_json=response.model_dump_json() if response else None,
         check_active=check_active,
     )
     return ChatTurn(conversation_id, user.id, assistant.id, status, text, resolution, rag)

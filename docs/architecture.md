@@ -400,3 +400,30 @@ execution traces, credentials and storage paths remain server-side.
 
 Module 11 owns live API integration verification through the final
 grounded conversation path.
+
+## Module 10 Reference-driven web workspace
+
+The additive conversation schema upgrade runs in a SQLite transaction.
+It derives legacy titles from the first recorded question and preserves
+older turn text, status, timestamps and identifiers. New turns save the
+public assistant metadata alongside the message pair. The persisted
+projection carries claim references, citation provenance, attribution,
+continuity and abstention details. It excludes the retrieval trace,
+provider diagnostics and credentials. Conversational resolution still
+reads only user-authored history. Renaming updates the title atomically
+without inference or incrementing the turn revision.
+
+The React and TypeScript client keeps the server transcript authoritative.
+Vite serves a static shell with a same-origin development proxy. CSS
+modules consume shared semantic theme tokens. The application bundles the
+Gantari variable font and uses Radix Dialog for focus-managed overlays.
+Wide layouts use an adjacent source panel. Compact layouts use a history
+drawer and source sheet. Status and continuity labels stay visible
+independently of color, and reduced-motion preferences apply to state
+transitions. The client renders retrieved and generated strings as text.
+
+The interface reconciles an uncertain chat outcome by reloading the
+saved transcript. Quota errors retain the draft without retrying. Source
+details can be restored from the transcript without a retrieval or
+generation request. The workspace runs against the trusted local API.
+Live end-to-end evaluation remains in Module 11.

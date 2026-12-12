@@ -1,0 +1,129 @@
+import { useState } from "react";
+import type { AssistantResponse, Citation, Message } from "./api";
+import { Icon } from "./Icon";
+import styles from "./workspace.module.css";
+
+const names: Record<string, string> = {
+  mcu: "MCU", marvel_comics: "Marvel Comics", other_adaptation: "Other adaptations",
+  mixed: "Mixed continuity", unresolved: "Continuity unresolved", unknown: "Continuity unknown",
+};
+
+export function scopeName(value: string) {
+  return names[value] ?? value.replaceAll("_", " ");
+}
+
+const statuses: Record<string, string> = {
+  partial: "Partial coverage", insufficient: "Insufficient evidence", ambiguous: "Clarification needed",
+  conflicting: "Conflicting evidence", speculative: "Speculation", out_of_domain: "Outside corpus",
+  clarification_needed: "Clarification needed", technical_failure: "Answer unavailable",
+};
+
+export interface SourceSelection {
+  messageId: string;
+  response: AssistantResponse;
+  sourceId?: string;
+}
+
+export function BrandMark({ hero = false }: { hero?: boolean }) {
+  return <span className={hero ? styles.heroMark : styles.brandMark} aria-hidden="true">
+    <svg viewBox="0 0 42 42" fill="none">
+      <path d="M13.5 9 9 13.5v15l4.5 4.5h15l4.5-4.5v-15L28.5 9z" fill="currentColor" opacity=".22" />
+      <path d="M12 9H9v3m21-3h3v3M9 30v3h3m21-3v3h-3M15.5 15v12m11-12v12m-11-6h11" stroke="currentColor" strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  </span>;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setLabel("Copied");
+    } catch {
+      setLabel("Copy unavailable");
+    }
+  }
+  return <button className={styles.quietButton} onClick={copy}>
+    <Icon name={label === "Copied" ? "check" : "copy"} size={15} /><span aria-live="polite">{label}</span>
+  </button>;
+}
+
+export function TranscriptMessage({ message, inspect }: { message: Message; inspect: (selection: SourceSelection) => void }) {
+  if (message.role === "user") return <div className={styles.userTurn}>
+    <p>{message.text}</p><span className={styles.userMark} aria-hidden="true">You</span>
+  </div>;
+  const response = message.response;
+  const label = message.status ? statuses[message.status] : null;
+  const scopes = response?.continuity;
+  const continuity = scopes ? [...new Set([...scopes.media, ...scopes.universes, ...(scopes.explicit_filter ? [scopes.explicit_filter] : [])])] : [];
+  const citations = response?.citations ?? [];
+  const openSources = (sourceId?: string) => {
+    if (response) inspect({ messageId: message.id, response, sourceId });
+  };
+  return <article className={styles.assistantTurn} aria-label="H.E.R.B.I.E. response">
+    <div className={styles.byline}><BrandMark /><strong>H.E.R.B.I.E.</strong>
+      {continuity.map(scope => <span key={scope} className={styles.continuityPill}>{scopeName(scope)}</span>)}
+      {scopes?.status === "universe_unverified" && <span className={styles.statusPill}>Universe unverified</span>}
+    </div>
+    {label && <div className={styles.statusLine}><span className={styles.statusPill}>{label}</span></div>}
+    <p className={styles.answer}>{message.text}</p>
+    {!!response?.unanswered.length && <div className={styles.unanswered}>
+      <strong>Still unanswered</strong>
+      <ul>{response.unanswered.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
+    </div>}
+    {!!citations.length && <div className={styles.citationRow} aria-label="Cited sources">
+      {citations.map((citation, index) => <button className={styles.citationCard} key={citation.id} onClick={() => openSources(citation.id)}>
+        <span className={styles.citationIcon}><Icon name="source" size={17} /></span>
+        <span className={styles.citationLabel}><strong>{citation.title ?? citation.id}</strong><small>{scopeName(citation.continuity)}</small></span>
+        <span className={styles.citationNumber} aria-label={`Source ${index + 1}`}>{index + 1}</span>
+      </button>)}
+    </div>}
+    <div className={styles.messageActions}>
+      <CopyButton text={message.text} />
+      {!!citations.length && <button className={styles.quietButton} onClick={() => openSources()}>
+        <Icon name="layers" size={15} /> Sources
+      </button>}
+    </div>
+  </article>;
+}
+
+function safeUrl(value: string | null) {
+  try {
+    const url = new URL(value ?? "");
+    return ["https:", "http:"].includes(url.protocol) ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function SourceLink({ value, label }: { value: string | null; label: string }) {
+  const href = safeUrl(value);
+  return href ? <a href={href} target="_blank" rel="noreferrer">{label}<Icon name="external" size={14} /></a> : <span>{label}</span>;
+}
+
+function SourceCard({ citation, index, response }: { citation: Citation; index: number; response: AssistantResponse }) {
+  const claims = response.claims.filter(claim => claim.refs.includes(citation.id));
+  return <section className={styles.sourceDetail}>
+    <div className={styles.sourceHeading}><span className={styles.citationIcon}>{index + 1}</span>
+      <div><h3>{citation.title ?? citation.id}</h3><span>{scopeName(citation.continuity)}</span></div>
+    </div>
+    <dl>
+      {citation.section && <div><dt>Section</dt><dd>{citation.section}</dd></div>}
+      <div><dt>Revision</dt><dd>{citation.revision_id ?? "Unavailable"}</dd></div>
+      <div><dt>Attribution</dt><dd><SourceLink value={citation.attribution_url} label={citation.attribution ?? "Unavailable"} /></dd></div>
+      <div><dt>License</dt><dd><SourceLink value={citation.license_url} label={citation.license ?? "Unavailable"} /></dd></div>
+    </dl>
+    {!!claims.length && <div className={styles.claims}><h4>Linked claims</h4><ul>
+      {claims.map((claim, index) => <li key={index}>{claim.kind === "inference" && <strong>Inference · </strong>}{claim.text}</li>)}
+    </ul></div>}
+    <div className={styles.openReference}><SourceLink value={citation.source_url} label="Open source" /></div>
+  </section>;
+}
+
+export function SourceList({ selection }: { selection: SourceSelection }) {
+  return <div className={styles.sourceList}>
+    {selection.response.citations.map((citation, index) =>
+      (!selection.sourceId || citation.id === selection.sourceId) &&
+      <SourceCard key={citation.id} citation={citation} index={index} response={selection.response} />)}
+  </div>;
+}

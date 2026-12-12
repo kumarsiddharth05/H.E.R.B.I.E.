@@ -9,6 +9,8 @@ from dotenv import dotenv_values
 
 from herbie.llm import Target
 from herbie.llm_providers import (
+    CLOUDFLARE_GPT_OSS,
+    CloudflareProvider,
     GeminiProvider,
     GroqProvider,
     NvidiaNimProvider,
@@ -21,6 +23,7 @@ ADAPTERS = {
     "gemini": (GeminiProvider, "GEMINI_API_KEY"),
     "openrouter": (OpenRouterProvider, "OPENROUTER_API_KEY"),
     "nvidia": (NvidiaNimProvider, "NVIDIA_API_KEY"),
+    "cloudflare": (CloudflareProvider, "CLOUDFLARE_API_TOKEN"),
 }
 DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
@@ -58,17 +61,31 @@ def configured_targets(
     for name in destination:
         if name not in ADAPTERS:
             raise ValueError("unsupported provider in LLM selection or priority list")
+        if name == "cloudflare" and name != primary:
+            continue
         adapter, key_name = ADAPTERS[name]
+        default_model = (
+            env.get("CLOUDFLARE_LLM_MODEL", CLOUDFLARE_GPT_OSS)
+            if name == "cloudflare"
+            else DEFAULT_MODELS.get(name, "")
+        )
         selection = (
             model
             if name == primary and model is not None
-            else env.get(f"HERBIE_{name.upper()}_MODEL", DEFAULT_MODELS.get(name, ""))
+            else env.get(f"HERBIE_{name.upper()}_MODEL", default_model)
         ).strip()
         key = env.get(key_name, "").strip()
+        account = env.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         issue = None
         if not selection:
             issue = f"Set HERBIE_{name.upper()}_MODEL to an explicit model ID"
-        elif not re.fullmatch(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?(?::free)?", selection):
+        elif name == "cloudflare" and selection != CLOUDFLARE_GPT_OSS:
+            issue = "Cloudflare requires the exact Workers AI GPT-OSS 120B model ID"
+        elif name == "cloudflare" and not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+            issue = "CLOUDFLARE_ACCOUNT_ID is missing or invalid"
+        elif name != "cloudflare" and not re.fullmatch(
+            r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?(?::free)?", selection
+        ):
             issue = "Configured model identifier has an invalid form"
         elif excluded_model(selection):
             issue = "Only the 120B GPT-OSS variant is in scope"
@@ -80,7 +97,12 @@ def configured_targets(
             issue = f"{key_name} is invalid"
         elif f"{name}:{selection}" not in free:
             issue = "Provider and model are not confirmed free in HERBIE_LLM_FREE_TARGETS"
-        targets.append(
-            Target(name, selection or None, adapter(client, key) if not issue else None, issue)
-        )
+        instance = None
+        if not issue:
+            instance = (
+                CloudflareProvider(client, key, account)
+                if name == "cloudflare"
+                else adapter(client, key)
+            )
+        targets.append(Target(name, selection or None, instance, issue))
     return tuple(targets)

@@ -109,6 +109,14 @@ For an explicit hypothetical with inference_allowed, use speculative with a verb
 and a concise conditional inference citing the same passage. Otherwise return facts only.
 Use only supplied evidence IDs. Output the compact schema object without commentary or markup."""
 
+HYPOTHETICAL_SYSTEM = (
+    "\nFor this hypothetical, separate the quoted factual premise from the requested conditional "
+    "inference as two claims. When both can be grounded in the same passage, set status to "
+    '"speculative" and unanswered to []. The request to label speculation is an instruction '
+    "for formatting the answer and is never an unanswered component. If there is no supporting "
+    'premise, use "insufficient" with claims and unanswered both empty.'
+)
+
 
 @dataclass(frozen=True)
 class RagSettings:
@@ -368,7 +376,7 @@ def _generate_answer(
         "evidence": [entry.prompt_record() for entry in result.evidence],
     }
     for _ in range(settings.repairs + 1):
-        system = SYSTEM
+        system = SYSTEM + (HYPOTHETICAL_SYSTEM if inference_allowed else "")
         if result.validation_errors:
             system += "\nRepair rule: " + result.validation_errors[-1] + ". Return a fresh draft."
         started = perf_counter()

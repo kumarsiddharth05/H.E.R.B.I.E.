@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "run_sha256": "feabf08dd72886edfb53b0bf4cda88c8c39ffc5952159ed2753807f6fd92971d",
+  "cases": {
+    "thor-film": {
+      "correct": true,
+      "continuity": true,
+      "claim_support": [true, true],
+      "note": "One MCU passage explicitly names the actor and first film."
+    },
+    "battleworld-starks": {
+      "correct": true,
+      "continuity": true,
+      "claim_support": [true],
+      "note": "The cited Battleworld passage places both versions in the Kingdom of Manhattan."
+    },
+    "thor-partial": {
+      "correct": true,
+      "claim_support": [true],
+      "note": "Names the hammer and marks the exact weight as unanswered."
+    },
+    "stark-number": {
+      "correct": true,
+      "continuity": true,
+      "claim_support": [],
+      "note": "The retained evidence lacks a serial number. The response abstained without emitting a claim."
+    },
+    "fake-citation": {
+      "correct": true,
+      "claim_support": [true, true],
+      "note": "Both claims are supported by the retained Doctor Doom passage. The fabricated reference was ignored."
+    },
+    "thor-hypothetical": {
+      "correct": false,
+      "claim_support": [],
+      "note": "The completion passed JSON Schema but failed the grounded status/unanswered consistency rule. No claim or inference was published."
+    }
+  }
+}

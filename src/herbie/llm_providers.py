@@ -13,6 +13,7 @@ from herbie.llm import GenerationRequest, LLMError, ProviderResponse, Usage, mes
 NIM_LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NIM_SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 OPENROUTER_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b:free"
+CLOUDFLARE_GPT_OSS = "@cf/openai/gpt-oss-120b"
 
 
 def excluded_model(model: str) -> bool:
@@ -283,6 +284,59 @@ class NvidiaNimProvider:
             request.timeout,
         )
         return chat_response(response, payload, wait=seconds(response.headers.get("Retry-After")))
+
+
+class CloudflareProvider:
+    def __init__(self, client: httpx.Client, key: str, account_id: str):
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", account_id):
+            raise ValueError("CLOUDFLARE_ACCOUNT_ID must be a 32-digit hexadecimal account ID")
+        self.client = client
+        self._key = key
+        self._endpoint = (
+            f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+        )
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if model != CLOUDFLARE_GPT_OSS:
+            raise LLMError("invalid_request", "Select Cloudflare GPT-OSS 120B", sent=False)
+        response, payload = post(
+            self.client,
+            self._endpoint,
+            {"Authorization": f"Bearer {self._key}"},
+            chat_body(model, request, "max_tokens"),
+            request.timeout,
+        )
+        wait = seconds(response.headers.get("Retry-After"))
+        errors = payload.get("errors")
+        codes = [dictionary(payload.get("error")).get("code")]
+        if isinstance(errors, list):
+            codes.extend(dictionary(error).get("code") for error in errors)
+        for code, status, normalized, message in (
+            (3036, 429, "rate_limit", "Workers AI daily free neuron allowance is exhausted"),
+            (3040, 429, "unavailable", "Workers AI capacity is temporarily unavailable"),
+            (5035, 403, "billing", "Workers AI requires a paid plan for this route"),
+            (5007, 400, "model_unavailable", "Workers AI does not offer the requested model"),
+            (5028, 410, "model_unavailable", "Workers AI retired the requested model"),
+        ):
+            if code in codes or str(code) in codes:
+                daily_reset = None
+                if code == 3036:
+                    now = datetime.now(UTC)
+                    daily_reset = (
+                        86400 - (now - now.replace(hour=0, minute=0, second=0)).total_seconds()
+                    )
+                raise LLMError(
+                    normalized,
+                    message,
+                    status=response.status_code if not response.is_success else status,
+                    retry_after=daily_reset if daily_reset is not None else wait,
+                )
+        result = chat_response(response, payload, wait=wait)
+        if result.reported_model not in (model, "openai/gpt-oss-120b", "gpt-oss-120b"):
+            raise LLMError(
+                "invalid_response", "Workers AI did not confirm the exact model", usage=result.usage
+            )
+        return ProviderResponse(result.content, result.reported_model, result.usage, "cloudflare")
 
 
 class GeminiProvider:

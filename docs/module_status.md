@@ -364,6 +364,8 @@ agentic integration evaluation belongs to Module 11.
 
 ## Module 9 — FastAPI backend, offline verified
 
+Module 9 is checkpointed at `4d3d73c`.
+
 The API exposes health, dependency readiness, grounded chat, and
 conversation creation, listing, transcript reads and deletion. Chat
 supports stateless and persistent requests. The public contract keeps
@@ -382,7 +384,34 @@ quota exhaustion and provider unavailability.
 Live API inference and readiness against configured cloud dependencies
 remain in [Module 11 acceptance](#module-11--final-integration-acceptance).
 
+## Module 10 — web workspace, offline verified
+
+The React workspace uses the four supplied design references, a dark-led
+mint palette, locally bundled Gantari, and system, light and dark modes.
+Conversation history, the composer, grounded reply states and source
+inspection adapt to desktop and mobile. The backend added atomic saved
+assistant metadata, deterministic first-question titles and manual
+renaming. Existing transcripts retain their original messages and
+statuses. Citation details become available for new structured replies.
+
+The backend regression suite passed 209 tests with two opt-in live
+retrieval skips. Ruff lint, formatting and the Git whitespace check
+passed. The TypeScript and Vite production build succeeded. Seven
+Playwright tests passed in Chrome with mocked API responses. Desktop
+and mobile captures in both themes were visually reviewed against the
+design references. A separate Chrome-to-FastAPI loopback smoke test
+verified persisted clarification, titles, renaming, reload, deletion,
+and local font loading with cloud credentials disabled.
+
+Live cloud integration and final system acceptance remain in Module 11.
+
 ## Module 11 — final integration acceptance
+
+Provisionally complete for local handoff. Final live qualification
+remains pending.
+
+[Live verification report](module11_live_verification.md)
+[Local startup, security review and replay recovery](module11_operations.md)
 
 The live checks below qualify the integrated assistant after the
 independently testable modules. Use the approved free cloud routes,
@@ -390,20 +419,23 @@ verify quota before generation, and preserve model-specific artifacts.
 Earlier benchmark results remain the baseline. Repeat a validated
 component benchmark only when a material change makes it relevant.
 
-- **Grounded RAG.** Run the outstanding end-to-end post-fix Groq pilot
-  and complete its hypothetical holdout. Preserve the frozen labels,
-  citation and semantic review definitions, and pilot acceptance
-  thresholds. The separate incomplete Super VL results remain on file.
-- **Conversation.** Evaluate multi-turn pronouns, ambiguous entities,
-  continuity switches and conversation isolation using fresh retrieved
-  evidence. Verify that earlier assistant messages cannot support a
-  new claim. Record observed failures and request consumption separately
-  from deterministic regression results.
-- **Agentic orchestration.** Evaluate the integrated flow within its
-  approved action and resource bounds. Verify provenance, handling of
-  ambiguous and unsupported requests, timeouts and provider failures.
-  Record the live outcome separately from mocked orchestration tests.
-- **API integration.** Verify readiness against the configured index and
-  run a bounded grounded conversation through the public API. Check that
-  the public response preserves valid citations, continuity, and the
-  expected persistence and error behavior.
+- **GPT-OSS 120B provider qualification.** Compare availability and
+  evidence replay on the exact model across direct and gateway routes.
+  Cloudflare completed the eight-case replay within free quota and
+  passed seven case criteria. Its hypothetical draft failed grounded
+  consistency validation. Cloudflare remains available for explicit
+  testing and unqualified for automatic fallback. A targeted replay
+  reproduced the validation failure, and the corrected hypothetical
+  prompt passed a separate replay. Groq stays primary.
+  [Qualification report](gpt_oss_120b_qualification.md)
+
+- **Grounded RAG.** The Groq post-fix run stopped after 21 of 37 cases
+  on a token-rate HTTP 429. Both bounded attempts at its outstanding
+  hypothetical holdout failed closed. Live acceptance remains open.
+  Frozen labels, scoring and earlier provider results remain on file.
+- **Conversation, agent and API.** Seven live loopback scenarios
+  passed against Upstash and Groq, including pronouns, ambiguous requests,
+  continuity switches, session isolation, bounded decomposition and
+  abstention. The API verified readiness, saved citation restoration and
+  deletion. Timeouts and unavailable-provider responses remain covered
+  by the deterministic regression suite.

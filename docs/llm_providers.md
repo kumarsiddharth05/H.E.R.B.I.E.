@@ -185,3 +185,16 @@ Each key and exact `provider:model` pair must be configured beforehand.
 The runner records allowlisted rate-limit counters when returned. Token
 counts are provider-reported and can use different accounting for
 reasoning or other internal tokens.
+
+## Module 11 Cloudflare Workers AI candidate
+
+The optional `cloudflare` adapter selects `@cf/openai/gpt-oss-120b`
+through the direct OpenAI-compatible endpoint. It uses
+`CLOUDFLARE_LLM_MODEL`, `CLOUDFLARE_ACCOUNT_ID`, and
+`CLOUDFLARE_API_TOKEN`. For explicit CLI use, pair
+`--provider cloudflare` with the existing confirmed-free target
+`cloudflare:@cf/openai/gpt-oss-120b` in
+`HERBIE_LLM_FREE_TARGETS`. The adapter sends strict native JSON Schema
+when requested and normalizes daily quota and capacity errors
+separately. It remains excluded from automatic fallback.
+[Module 11 qualification](gpt_oss_120b_qualification.md)

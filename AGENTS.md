@@ -25,7 +25,9 @@ decisions, implementation status, and actual verification results in `docs/`.
    and termination. Reuse the grounded answer and conversation contracts.
 9. Expose the existing services through typed FastAPI endpoints. Bound blocking
    work and return public response models with server-owned provider settings.
-   Further modules require authorization and approved scope.
+10. Build the approved React workspace using the design references, self-hosted
+    Gantari and Material 3 Expressive tokens. Preserve saved source provenance
+    and conversation titles. Further modules require authorization.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
 TypeScript for the frontend, Upstash Vector as the primary vector store,

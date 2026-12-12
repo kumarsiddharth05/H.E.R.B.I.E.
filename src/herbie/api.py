@@ -20,6 +20,7 @@ from herbie.api_models import (
     ConversationCreate,
     ConversationDetail,
     ConversationPage,
+    ConversationRename,
     ConversationResponse,
     ErrorDetail,
     ErrorResponse,
@@ -30,6 +31,7 @@ from herbie.api_models import (
     ValidationIssue,
 )
 from herbie.api_service import ApiError, ApiService, Deadline
+from herbie.assistant_response import AssistantResponse
 from herbie.conversation import ConversationConflict, ConversationError, ConversationNotFound
 
 
@@ -106,7 +108,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -224,11 +226,25 @@ def create_app(
             message = MessageResponse.model_validate(row)
             if message.role == "assistant" and message.status == "technical_failure":
                 message.text = "The request did not produce a grounded answer."
+            elif message.role == "assistant" and row.response_json:
+                message.response = AssistantResponse.model_validate_json(row.response_json)
             messages.append(message)
         return ConversationDetail(
             conversation=ConversationResponse.model_validate(conversation),
             messages=messages,
             pagination=_page(conversation.revision * 2, limit, offset, len(rows)),
+        )
+
+    @app.patch(
+        "/api/v1/conversations/{id}",
+        response_model=ConversationResponse,
+        tags=["conversations"],
+        responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
+    )
+    def rename_conversation(id: UUID4, payload: ConversationRename) -> ConversationResponse:
+        """Set a persistent conversation title without generation."""
+        return ConversationResponse.model_validate(
+            service.conversations.rename(str(id), payload.title)
         )
 
     @app.delete(

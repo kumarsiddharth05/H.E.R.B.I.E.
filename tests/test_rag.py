@@ -344,6 +344,41 @@ def test_revision_guard_preserves_other_supported_components():
     assert result.generation_requests == 1
 
 
+@pytest.mark.parametrize("consistent", [False, True])
+def test_hypothetical_formatting_instruction_is_not_an_unanswered_fact(consistent):
+    retrieval = evidence(
+        "Hypothetically, what if Doom left Latveria? Separate fact from speculation."
+    )
+
+    def handler(request):
+        system, user = prompt(request)
+        assert 'set status to "speculative" and unanswered to []' in system["content"]
+        data = json.loads(user["content"])
+        assert data["inference_allowed"]
+        ref = data["evidence"][0]["id"]
+        if not consistent:
+            return chat(
+                {"status": "supported", "claims": [content(ref)], "unanswered": ["Speculation"]}
+            )
+        return chat(
+            {
+                "status": "speculative",
+                "claims": [
+                    content(ref),
+                    content(
+                        ref,
+                        text="If Doom left, his rule might be harder to maintain.",
+                        kind="inference",
+                    ),
+                ],
+            }
+        )
+
+    result = ground(retrieval, use_cloud(handler), RagSettings(repairs=0))
+    assert result.status == ("speculative" if consistent else "technical_failure")
+    assert not result.unanswered and bool(result.citations) == consistent
+
+
 @pytest.mark.parametrize(
     "tail",
     [

@@ -1,9 +1,12 @@
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 from threading import Barrier, Event
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,8 +15,10 @@ from herbie.agent import run_agent
 from herbie.api import create_app
 from herbie.api_models import ApiSettings
 from herbie.api_service import ApiService
+from herbie.conversation import APPLICATION_ID
 from herbie.index_corpus import point_id
 from herbie.llm import LLMError, ProviderResponse, Target
+from herbie.llm_providers import CLOUDFLARE_GPT_OSS, CloudflareProvider
 from herbie.query_resolution import Identity
 from herbie.records import sha256
 from herbie.vector_store import CloudError, SearchHit
@@ -208,6 +213,12 @@ def test_persistent_conversations_page_lifecycle_and_isolation(backend, client):
     latest = client.get(f"/api/v1/conversations/{first}?limit=2").json()
     assert [row["role"] for row in latest["messages"]] == ["user", "assistant"]
     assert latest["messages"][1]["id"] == response2.json()["assistant_message_id"]
+    assert latest["conversation"]["title"] == "Who is Thor?"
+    assert latest["messages"][0]["response"] is None
+    metadata = latest["messages"][1]["response"]
+    assert metadata == {key: response2.json()[key] for key in metadata}
+    assert metadata["claims"][0]["refs"] == [metadata["citations"][0]["id"]]
+    assert metadata["citations"][0]["attribution"] == "Wikipedia contributors"
     assert latest["pagination"]["next_offset"] == 2 and latest["pagination"]["total"] == 4
     assert "effective_query" not in latest["messages"][0]
     assert (
@@ -219,6 +230,104 @@ def test_persistent_conversations_page_lifecycle_and_isolation(backend, client):
     assert deletion.status_code == 204 and not deletion.content
     assert client.get(f"/api/v1/conversations/{first}").status_code == 404
     assert client.get(f"/api/v1/conversations/{second}").status_code == 200
+
+
+def test_manual_rename_survives_first_turn_and_requires_no_inference(backend, client):
+    ident = new_conversation(client)
+    endpoint = f"/api/v1/conversations/{ident}"
+    assert client.patch(endpoint, json={"title": "   "}).status_code == 422
+    assert client.patch(endpoint, json={"title": "a" * 81}).status_code == 422
+    assert (
+        client.patch("/api/v1/conversations/" + str(uuid4()), json={"title": "Thor"}).status_code
+        == 404
+    )
+    renamed = client.patch(endpoint, json={"title": "  Asgard   and the MCU  "})
+    assert renamed.json()["title"] == "Asgard and the MCU"
+    assert renamed.json()["revision"] == 0 and not backend[2].prompts
+    reply = client.post(
+        "/api/v1/chat", json={"message": "What does Thor carry?", "conversation_id": ident}
+    )
+    assert reply.status_code == 200
+    assert client.get(endpoint).json()["conversation"]["title"] == "Asgard and the MCU"
+    assert (
+        client.get("/api/v1/conversations").json()["conversations"][0]["title"]
+        == "Asgard and the MCU"
+    )
+
+
+def test_explicit_workers_ai_turns_restore_fresh_grounded_provenance(client, monkeypatch):
+    prompts = []
+
+    def inference(request):
+        data = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        prompts.append(data)
+        content = json.dumps(
+            {
+                "status": "supported",
+                "unanswered": [],
+                "claims": [{"kind": "fact", "text": TEXT, "refs": [data["evidence"][0]["id"]]}],
+            }
+        )
+        return httpx.Response(
+            200,
+            json={
+                "model": CLOUDFLARE_GPT_OSS,
+                "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(inference)) as cloud:
+        target = Target(
+            "cloudflare", CLOUDFLARE_GPT_OSS, CloudflareProvider(cloud, "fixture", "0" * 32)
+        )
+        monkeypatch.setattr(api_service, "qualified_targets", lambda *_: (target,))
+        ident = new_conversation(client)
+        for question in ("Who is Thor?", "What does he carry?"):
+            response = client.post(
+                "/api/v1/chat", json={"message": question, "conversation_id": ident}
+            )
+            assert response.status_code == 200
+            assert response.json()["claims"][0]["refs"] == [response.json()["citations"][0]["id"]]
+        messages = client.get(f"/api/v1/conversations/{ident}").json()["messages"]
+    assert "Earlier referent: Thor" in prompts[1]["question"]
+    first, latest = messages[1]["response"], messages[3]["response"]
+    assert first["citations"][0]["id"] != latest["citations"][0]["id"]
+    assert latest["citations"][0]["source_url"] == URL
+    assert latest["citations"][0]["attribution"] == "Wikipedia contributors"
+
+
+def test_v1_transcripts_upgrade_without_fabricating_metadata(client, backend):
+    settings, _, _ = backend
+    ident = str(uuid4())
+    with sqlite3.connect(settings.conversation_db) as db:
+        # Use the actual Module 9 schema to verify the on-disk migration.
+        db.executescript(Path("tests/fixtures/conversations_v1.sql").read_text(encoding="utf-8"))
+        assert db.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
+        created = "2026-12-12T00:00:00+00:00"
+        db.execute("INSERT INTO conversations VALUES (?, ?, 1)", (ident, created))
+        db.executemany(
+            "INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    str(uuid4()),
+                    ident,
+                    1,
+                    "user",
+                    "Who  is Thor?",
+                    created,
+                    "Who is Thor?",
+                    None,
+                    None,
+                ),
+                (str(uuid4()), ident, 2, "assistant", TEXT, created, None, None, "supported"),
+            ],
+        )
+    assert client.get("/api/v1/conversations").json()["conversations"][0]["title"] == "Who is Thor?"
+    restored = client.get(f"/api/v1/conversations/{ident}").json()["messages"]
+    assert restored[1]["text"] == TEXT and restored[1]["response"] is None
+    assert restored[1]["status"] == "supported"
+    with sqlite3.connect(settings.conversation_db) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_clarification_and_insufficient_evidence_are_successful_outcomes(

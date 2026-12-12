@@ -59,6 +59,7 @@ class RateBudget:
         self.calls = 0
         self.tokens_used = 0
         self.reasoning_tokens = []
+        self.provider_errors = []
         self.last_call = 0.0
         self.cooldown_until = 0.0
         self.pacing_ms = 0.0
@@ -72,7 +73,35 @@ class RateBudget:
         if remaining.isdecimal() and int(remaining) < self.reserve and reset:
             seconds = 60 * int(reset[1] or 0) + float(reset[2])
             self.cooldown_until = perf_counter() + min(61, seconds + 0.25)
-        if response.is_success:
+        if not response.is_success:
+            record = {"http_status": response.status_code}
+            record["quota_headers"] = {
+                name: value
+                for name, value in response.headers.items()
+                if name
+                in {
+                    "retry-after",
+                    "x-ratelimit-remaining-requests",
+                    "x-ratelimit-remaining-tokens",
+                    "x-ratelimit-reset-requests",
+                    "x-ratelimit-reset-tokens",
+                }
+                and re.fullmatch(r"[0-9hms.\-]{1,40}", value)
+            }
+            try:
+                response.read()
+                error = response.json()["error"]
+                for field in ("code", "type"):
+                    value = error.get(field)
+                    if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,50}", value):
+                        record[field] = value
+                window = re.search(r"\b(TPD|TPM|RPD|RPM)\b", error.get("message", ""))
+                if window:
+                    record["rate_window"] = window[1]
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
+            self.provider_errors.append(record)
+        else:
             try:
                 response.read()
                 details = response.json()["usage"].get("completion_tokens_details") or {}
@@ -255,6 +284,7 @@ def run(
             )
             previous_pacing = budget.pacing_ms
             prior_reasoning = len(budget.reasoning_tokens)
+            prior_errors = len(budget.provider_errors)
             answer = ground(
                 result,
                 inference,
@@ -272,6 +302,7 @@ def run(
                     "id": case["id"],
                     "pacing_ms": round(budget.pacing_ms - previous_pacing, 2),
                     "reasoning_tokens": budget.reasoning_tokens[prior_reasoning:],
+                    "provider_errors": budget.provider_errors[prior_errors:],
                     **asdict(answer),
                 }
             )

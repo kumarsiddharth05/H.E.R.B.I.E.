@@ -12,3 +12,8 @@ dist/
 /data/*
 !/data/README.md
 !/data/seeds.txt
+/frontend/node_modules/
+/frontend/dist/
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/.npm-cache/

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "run_sha256": "2fc22016e53583b4a89ad39fa6c892b2a22fd54731b214710333a2a0c6844713",
+  "cases": {
+    "doom-name": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "doom-country": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "doom-mask": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "four-debut": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "four-creators": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "four-powers": {
+      "correct": false,
+      "claim_support": [],
+      "note": "Both attempts failed the verbatim-span check."
+    },
+    "sue-alias": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "thing-name": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "spider-origin": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "spider-debut": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "iron-name": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "iron-origin": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "thor-hammer": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "thor-father": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "thanos-debut": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "gauntlet-motive": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "wanda-debut": {
+      "correct": true,
+      "claim_support": [
+        true
+      ]
+    },
+    "wanda-film": {
+      "correct": true,
+      "claim_support": [
+        true
+      ],
+      "continuity": true
+    },
+    "thor-film": {
+      "correct": true,
+      "claim_support": [
+        true
+      ],
+      "continuity": true
+    },
+    "spider-adaptations": {
+      "correct": false,
+      "claim_support": [
+        true,
+        true
+      ],
+      "continuity": true,
+      "note": "Correctly identifies both actors and continuities. Marks the explicit comparison unanswered despite the evidence showing the actors differ."
+    },
+    "two-actor-names": {
+      "correct": false,
+      "claim_support": [],
+      "continuity": false,
+      "note": "Groq returned a token-rate HTTP 429. No answer was emitted."
+    }
+  }
+}

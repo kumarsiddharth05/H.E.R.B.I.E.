@@ -251,13 +251,15 @@ Outstanding live evaluations are tracked in
 
 ## Run the local API
 
-Start Uvicorn from the repository root. The API uses the same knowledge
-database, conversation store and cloud-provider policy as the agent CLI.
-The local service permits access to its configured conversation store, so
-keep this setup bound to loopback for trusted local use.
+Start the API from the repository root. The local launcher selects the
+existing pilot snapshot when the default knowledge database is absent.
+It binds to IPv4 loopback and accepts only local Host names. While free
+inference quota is unverified, use the offline mode for interface and
+conversation testing.
 
 ```powershell
-.venv/Scripts/python.exe -m uvicorn herbie.api:app --host 127.0.0.1 --port 8000
+$env:PYTHONPATH = 'src'
+.venv-verify/Scripts/python.exe -m herbie.local_api --offline
 ```
 
 | Method and path | Purpose |
@@ -268,6 +270,7 @@ keep this setup bound to loopback for trusted local use.
 | `POST /api/v1/conversations` | Create an empty conversation |
 | `GET /api/v1/conversations` | List conversations with `limit` and `offset` |
 | `GET /api/v1/conversations/{id}` | Read one conversation and a page of messages |
+| `PATCH /api/v1/conversations/{id}` | Rename a conversation with a `title` field |
 | `DELETE /api/v1/conversations/{id}` | Delete the conversation and its messages |
 
 OpenAPI JSON is served at `/openapi.json`, with interactive documentation
@@ -282,6 +285,46 @@ Set API database paths, timeouts, in-flight limits and specific CORS
 origins through the settings in [the environment template](.env.example).
 `/ready` returns 503 for unavailable dependencies. Its inference check
 verifies configuration without generating text or checking live quota.
+With offline mode, the knowledge and conversation stores can be ready
+while hosted dependencies report unavailable. After verifying current
+free Groq quota, restart with `--use-verified-groq` in place of
+`--offline`. This enables the configured free GPT-OSS 120B key for
+that process and disables fallback. [Local operations and deployment](docs/module11_operations.md)
+
+## Run the web workspace
+
+Start the web workspace from the repository root in a second terminal
+while the local API is running.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Open [the local workspace](http://127.0.0.1:5173). Vite proxies
+`/api` to FastAPI on port 8000. The production build uses a same-origin
+`/api` by default. For a separate API origin, set `VITE_API_BASE_URL` before
+building and configure the exact browser origin in
+`HERBIE_API_CORS_ORIGINS` on the backend.
+
+The workspace supports system, light, and dark appearance and serves
+Gantari locally. It creates a saved conversation when the first question
+is sent. The first question supplies a deterministic title, which can be
+renamed directly. Saved assistant turns restore claim references, source
+details, attribution, continuity and response status. Existing transcripts
+retain their text and status and have no archived citation details.
+
+```powershell
+npm.cmd run build
+npx.cmd playwright install chromium
+npm.cmd test
+```
+
+To use an existing Chrome installation for Playwright, set
+`HERBIE_BROWSER_CHANNEL=chrome`. The browser tests use deterministic API
+fixtures. Set `HERBIE_SCREENSHOT_DIR` to an absolute path to save the
+desktop and mobile test captures.
 
 ## Repository structure
 
@@ -296,6 +339,7 @@ docs/architecture.md           Decisions, data flow and boundaries
 docs/module_status.md          Module results, limitations and integration acceptance
 docs/source_feasibility.md      Source policies, access evidence and decisions
 src/herbie/                    Knowledge pipeline, grounded agent, conversations and API
+frontend/                     React workspace and Playwright checks
 tests/                         Deterministic tests and synthetic fixtures
 data/                          Seed titles and ignored local output
 ```

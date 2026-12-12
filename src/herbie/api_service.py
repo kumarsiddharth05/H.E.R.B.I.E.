@@ -12,17 +12,15 @@ from herbie.api_models import (
     ApiSettings,
     ChatRequest,
     ChatResponse,
-    CitationResponse,
-    ClaimResponse,
-    ContinuityResponse,
     ReadinessChecks,
     ReadinessResponse,
 )
+from herbie.assistant_response import AssistantResponse
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
 from herbie.llm_config import environment
 from herbie.query_resolution import registry
-from herbie.rag import ABSTENTIONS, RagResult, RagSettings
+from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
 from herbie.upstash_index import UpstashIndex, connect
 from herbie.vector_store import CloudError
@@ -77,30 +75,7 @@ def _check_rag(rag: RagResult) -> None:
 
 
 def _public_answer(rag: RagResult) -> ChatResponse:
-    return ChatResponse(
-        status=rag.status,
-        answer=rag.answer,
-        continuity=ContinuityResponse.model_validate(rag.retrieval.continuity),
-        clarification=rag.answer if rag.status == "ambiguous" else None,
-        abstained=rag.status in ABSTENTIONS,
-        claims=[ClaimResponse.model_validate(claim) for claim in rag.claims],
-        citations=[
-            CitationResponse(
-                id=key,
-                title=passage.provenance.get("title"),
-                source_url=passage.source_url,
-                revision_id=passage.revision_id,
-                continuity=passage.continuity,
-                section=passage.provenance.get("section"),
-                license=passage.provenance.get("license"),
-                license_url=passage.provenance.get("license_url"),
-                attribution=passage.provenance.get("attribution"),
-                attribution_url=passage.provenance.get("attribution_url"),
-            )
-            for key, passage in rag.citations.items()
-        ],
-        unanswered=rag.unanswered,
-    )
+    return ChatResponse(answer=rag.answer, **AssistantResponse.from_rag(rag).model_dump())
 
 
 class ApiService:
@@ -206,10 +181,8 @@ class ApiService:
         }
         if turn.rag is None:
             return ChatResponse(
-                status="clarification_needed",
                 answer=turn.answer,
-                clarification=turn.answer,
-                abstained=True,
+                **AssistantResponse.needs_clarification(turn.answer).model_dump(),
                 **identifiers,
             )
         result = _public_answer(turn.rag)
