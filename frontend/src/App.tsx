@@ -1,17 +1,18 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "./Icon";
-import { providerNames } from "./api";
-import { BrandMark, SourceList, TranscriptMessage, type SourceSelection } from "./Transcript";
+import { api, providerNames } from "./api";
+import { Wordmark } from "./Brand";
+import { SourceList, TranscriptMessage, type SourceSelection } from "./Transcript";
 import { conversationTitle, useWorkspace } from "./useWorkspace";
 import styles from "./workspace.module.css";
 
 type Theme = "system" | "light" | "dark";
-type Panel = "history" | "sources" | "rename" | "delete";
+type Panel = "history" | "sources" | "rename" | "delete" | "settings";
 
 function getTheme(): Theme {
   const value = localStorage.getItem("herbie-theme");
-  return value === "dark" || value === "light" ? value : "system";
+  return value === "dark" || value === "light" || value === "system" ? value : "dark";
 }
 
 function useWideScreen() {
@@ -61,9 +62,16 @@ export function App() {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [sources, setSources] = useState<SourceSelection | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
+  const [historySearch, setHistorySearch] = useState("");
+  const [matches, setMatches] = useState<Awaited<ReturnType<typeof api.list>> | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const search = historySearch.trim();
   const [universe, setUniverse] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const followScroll = useRef(true);
+  const submitted = useRef(false);
   const sourceHeading = useRef<HTMLHeadingElement>(null);
   const busy = ws.work !== null;
   const currentTitle = conversationTitle(ws.current);
@@ -74,10 +82,32 @@ export function App() {
     localStorage.setItem("herbie-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    setMatches(null);
+    setSearchFailed(false);
+    if (!search) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void api.list(0, search).then(result => {
+        if (active) setMatches(result);
+      }).catch(() => { if (active) setSearchFailed(true); });
+    }, 200);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [search, ws.list]);
+
   const latestId = ws.messages.at(-1)?.id;
   useEffect(() => {
     const transcript = ws.transcriptRef.current;
-    if (transcript && (latestId || ws.pending)) transcript.scrollTop = transcript.scrollHeight;
+    if (transcript && followScroll.current && (latestId || ws.pending)) {
+      const answer = transcript.querySelector("article:last-child");
+      if (submitted.current && !ws.pending && answer) {
+        const top = answer.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
+        transcript.scrollTop += top - 22;
+      } else {
+        transcript.scrollTop = transcript.scrollHeight;
+      }
+    }
+    submitted.current = Boolean(ws.pending);
   }, [latestId, ws.pending]);
 
   useEffect(() => {
@@ -102,6 +132,7 @@ export function App() {
   }
 
   function start() {
+    followScroll.current = true;
     ws.start();
     setSources(null);
     setPanel(null);
@@ -111,25 +142,45 @@ export function App() {
   function open(id: string) {
     setSources(null);
     setPanel(null);
+    followScroll.current = true;
     void ws.open(id);
   }
 
-  const submit = () => void ws.send(universe);
+  const submit = (question?: string) => void ws.send(universe, question);
 
   const history = <>
-    <button className={styles.newChat} onClick={start} disabled={busy}><Icon name="plus" /> New Chat</button>
+    <button className={styles.newChat} aria-label="New Chat" onClick={start} disabled={busy}><Icon name="plus" /> <span>New conversation</span></button>
+    <label className={styles.historySearch}><Icon name="search" size={16} />
+      <input type="search" aria-label="Search conversations" placeholder="Search conversations"
+        value={historySearch} maxLength={80} onChange={event => setHistorySearch(event.target.value)} />
+    </label>
     <div className={styles.navHeader}>Conversations</div>
     <nav className={styles.history} aria-label="Saved conversations">
-      {ws.list.map(conversation => <button key={conversation.id} type="button"
+      {(search ? matches?.conversations ?? [] : ws.list).map(conversation => <button key={conversation.id} type="button"
         title={conversationTitle(conversation)}
         aria-current={ws.current?.id === conversation.id ? "page" : undefined}
         disabled={busy} onClick={() => open(conversation.id)}>
         <Icon name="chat" size={17} /><span>{conversationTitle(conversation)}</span>
       </button>)}
-      {!ws.list.length && <p className={styles.historyEmpty}>{ws.work === "opening" ? "Loading conversations…" : "New conversations appear here."}</p>}
-      {ws.listOffset !== null && <button className={styles.more} disabled={busy} onClick={() => void ws.moreHistory()}>Load more</button>}
+      {!search && !ws.list.length && <p className={styles.historyEmpty}>{ws.work === "opening" ? "Loading conversations…" : "New conversations appear here."}</p>}
+      {searchFailed && <p className={styles.historyEmpty} role="status">Conversation search is unavailable.</p>}
+      {search && matches && !matches.conversations.length && <p className={styles.historyEmpty}>No matching conversations.</p>}
+      {search && matches && matches.pagination.next_offset !== null && <button className={styles.more}
+        onClick={() => {
+          const offset = matches.pagination.next_offset;
+          if (offset === null) return;
+          void api.list(offset, search).then(page => setMatches(current =>
+            current === matches ? { ...page, conversations: [...matches.conversations, ...page.conversations] } : current
+          )).catch(() => setSearchFailed(true));
+        }}>Load more results</button>}
+      {!search && ws.listOffset !== null && <button className={styles.more} disabled={busy} onClick={() => void ws.moreHistory()}>Load more</button>}
     </nav>
-    <div className={styles.themeDock}>
+    <button className={styles.settings} type="button" onClick={() => showPanel("settings")}>
+      <Icon name="sun" size={17} /> Settings
+    </button>
+  </>;
+
+  const appearance = <div className={styles.themeDock}>
       <span>Appearance</span>
       <div className={styles.themeGroup} role="group" aria-label="Appearance">
         {(["system", "light", "dark"] as const).map(value =>
@@ -138,63 +189,29 @@ export function App() {
             <Icon name={value === "light" ? "sun" : value === "dark" ? "moon" : "system"} size={17} />
           </button>)}
       </div>
-    </div>
-  </>;
+    </div>;
 
-  return <main className={styles.appShell}>
+  return <main className={`${styles.appShell} ${collapsed ? styles.collapsed : ""}`}>
     <aside className={styles.sidebar}>
-      <div className={styles.wordmark}><BrandMark /><span>H.E.R.B.I.E.</span></div>
+      <div className={styles.wordmark}>
+        <Wordmark />
+        <button className={styles.iconButton} aria-label={collapsed ? "Expand conversation sidebar" : "Collapse conversation sidebar"}
+          aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name="panel" size={17} /></button>
+      </div>
       {history}
     </aside>
     <section className={`${styles.workspace} ${empty ? styles.emptyWorkspace : ""}`} aria-label="Conversation">
       <header className={styles.toolbar}>
         <button className={`${styles.iconButton} ${styles.mobileOnly}`} onClick={() => showPanel("history")} aria-label="Open conversation history"><Icon name="menu" /></button>
-        <div className={styles.toolbarTitle}><Icon name="chat" /><h1>{currentTitle}</h1></div>
+        <div className={styles.toolbarTitle}><h1>{currentTitle}</h1></div>
         {!!ws.current && <div className={styles.toolbarActions}>
           <button className={styles.iconButton} disabled={busy} aria-label="Rename conversation" title="Rename conversation" onClick={() => { setRenameTitle(ws.current?.title ?? ""); showPanel("rename"); }}><Icon name="edit" size={17} /></button>
           <button className={styles.iconButton} disabled={busy} aria-label="Delete conversation" title="Delete conversation" onClick={() => showPanel("delete")}><Icon name="trash" size={17} /></button>
         </div>}
-      </header>
-      <div className={`${styles.transcript} ${empty ? styles.emptyTranscript : ""}`} ref={ws.transcriptRef}>
-        {empty ? <section className={styles.welcome} aria-labelledby="welcome-title">
-          <BrandMark hero />
-          <h2 id="welcome-title">Ask <em>H.E.R.B.I.E.</em></h2>
-          <p>Explore Marvel Comics, the MCU, and the continuities in between.</p>
-          <div className={styles.suggestions} aria-label="Suggested questions">
-            {suggestions.map(({ icon, label, question }) => <button className={styles.suggestion} key={label} disabled={busy} onClick={() => { ws.setDraft(question); textarea.current?.focus(); }}>
-              <Icon name={icon} size={17} /> {label} <Icon name="arrow" size={15} />
-            </button>)}
-          </div>
-        </section> : <div className={styles.turns}>
-          {ws.messageOffset !== null && <button className={styles.quietButton} onClick={() => void ws.older()} disabled={busy}>Load earlier messages</button>}
-          {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} follow={busy ? undefined : question => { ws.setDraft(question); textarea.current?.focus(); }} />)}
-          {ws.pending && <div className={styles.pendingTurn}><div className={styles.userTurn}>
-            <p>{ws.pending}</p><span className={styles.userMark} aria-hidden="true">You</span>
-          </div><p className={styles.waiting} role="status"><span /> {ws.capabilities?.engine === "v2" ? "Working on your reply…" : "Looking for supporting sources…"}</p></div>}
-        </div>}
-      </div>
-      <div className={styles.composerDock}>
-        {ws.notice && panel !== "rename" && panel !== "delete" && <div className={styles.notice} role="alert"><Icon name="help" size={18} />
-          <span>{ws.notice}</span>
-          {!ws.current && !ws.list.length && <button onClick={ws.refreshHistory} disabled={busy}>Refresh history</button>}
-        </div>}
-        <form className={styles.composer} onSubmit={(event: FormEvent) => { event.preventDefault(); submit(); }}>
-          <label className={styles.srOnly} htmlFor="question">Ask a Marvel question</label>
-          <textarea id="question" ref={textarea} placeholder="Ask a Marvel question…" value={ws.draft} maxLength={8191}
-            readOnly={ws.work === "sending"} rows={2}
-            onChange={event => ws.setDraft(event.target.value)}
-            onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!busy && ws.draft.trim()) submit(); } }} />
-          <div className={styles.composerActions}>
-            <div className={styles.scopeRow}><div className={styles.selectShell}><Icon name="layers" size={16} />
-              <select aria-label="Continuity" disabled={busy} value={ws.scope} onChange={event => ws.setScope(event.target.value)}>
-                <option value="">Automatic continuity</option><option value="mcu">MCU</option><option value="marvel_comics">Marvel Comics</option>
-                <option value="other_adaptation">Other adaptations</option><option value="universe">Specific universe</option>
-              </select><Icon name="chevron" size={14} />
-            </div>
-            {ws.scope === "universe" && <input className={styles.universeInput} aria-label="Universe identifier" placeholder="Earth-616"
-              maxLength={18} disabled={busy} value={universe} onChange={event => setUniverse(event.target.value)} />}
-            {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
+        {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
+              <span className={styles.providerDot} data-availability={ws.providerOption?.availability_state} aria-hidden="true" />
               <select aria-label="Answer provider" disabled={busy} value={ws.selection}
+                title={`${ws.selection.replace("|", " · ")} · ${ws.providerOption?.availability_state?.replaceAll("_", " ") ?? "unverified"}`}
                 aria-describedby={ws.providerOption?.reason ? "provider-state" : undefined}
                 onChange={event => ws.setSelection(event.target.value)}>
                 {ws.capabilities.providers.flatMap(option => {
@@ -214,6 +231,51 @@ export function App() {
                 })}
               </select><Icon name="chevron" size={14} />
             </div>}
+      </header>
+      <div className={`${styles.transcript} ${empty ? styles.emptyTranscript : ""}`} ref={ws.transcriptRef} onScroll={event => {
+        const region = event.currentTarget;
+        followScroll.current = region.scrollHeight - region.scrollTop - region.clientHeight < 100;
+      }}>
+        {empty ? <section className={styles.welcome} aria-labelledby="welcome-title">
+          <Wordmark hero />
+          <h2 id="welcome-title">Ask <em>H.E.R.B.I.E.</em></h2>
+          <p>Explore Marvel Comics, the MCU, and the continuities in between.</p>
+          <div className={styles.suggestions} aria-label="Suggested questions">
+            {suggestions.map(({ icon, label, question }) => <button className={styles.suggestion} key={label} disabled={busy} onClick={() => { ws.setDraft(question); textarea.current?.focus(); }}>
+              <Icon name={icon} size={17} /> {label} <Icon name="arrow" size={15} />
+            </button>)}
+          </div>
+        </section> : <div className={styles.turns}>
+          {ws.messageOffset !== null && <button className={styles.quietButton} onClick={() => void ws.older()} disabled={busy}>Load earlier messages</button>}
+          {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} follow={busy ? undefined : submit}
+            regenerate={!busy && ws.capabilities?.engine === "v2" && message.id === latestId
+              && ws.providerOption?.available !== false ? () => void ws.regenerate(message.id) : undefined} />)}
+          {ws.work === "regenerating" && <p className={styles.waiting} role="status"><span /> Regenerating the latest reply…</p>}
+          {ws.pending && <div className={styles.pendingTurn}><div className={styles.userTurn}>
+            <p>{ws.pending}</p>
+          </div><p className={styles.waiting} role="status"><span /> {ws.capabilities?.engine === "v2" ? "Working on your reply…" : "Looking for supporting sources…"}</p></div>}
+        </div>}
+      </div>
+      <div className={styles.composerDock}>
+        {ws.notice && panel !== "rename" && panel !== "delete" && <div className={styles.notice} role="alert"><Icon name="help" size={18} />
+          <span>{ws.notice}</span>
+          {!ws.current && !ws.list.length && <button onClick={ws.refreshHistory} disabled={busy}>Refresh history</button>}
+        </div>}
+        <form className={styles.composer} onSubmit={(event: FormEvent) => { event.preventDefault(); submit(); }}>
+          <label className={styles.srOnly} htmlFor="question">Ask a Marvel question</label>
+          <textarea id="question" ref={textarea} placeholder="Where should we explore next?" value={ws.draft} maxLength={8191}
+            readOnly={ws.work === "sending"} rows={1}
+            onChange={event => ws.setDraft(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!busy && ws.draft.trim()) submit(); } }} />
+          <div className={styles.composerActions}>
+            <div className={styles.scopeRow}><div className={styles.selectShell}><Icon name="layers" size={16} />
+              <select aria-label="Continuity" disabled={busy} value={ws.scope} onChange={event => ws.setScope(event.target.value)}>
+                <option value="">Automatic continuity</option><option value="mcu">MCU</option><option value="marvel_comics">Marvel Comics</option>
+                <option value="other_adaptation">Other adaptations</option><option value="universe">Specific universe</option>
+              </select><Icon name="chevron" size={14} />
+            </div>
+            {ws.scope === "universe" && <input className={styles.universeInput} aria-label="Universe identifier" placeholder="Earth-616"
+              maxLength={18} disabled={busy} value={universe} onChange={event => setUniverse(event.target.value)} />}
             </div>
             <button className={styles.send} aria-label="Send question" type="submit" disabled={busy || !ws.draft.trim() || ws.providerOption?.available === false}><Icon name="send" size={20} /></button>
           </div>
@@ -226,6 +288,7 @@ export function App() {
         <button className={styles.iconButton} onClick={closeSources} aria-label="Close sources"><Icon name="close" /></button></div>
       <SourceList selection={sources} />
     </aside>}
+    {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}</Modal>}
     {panel === "history" && <Modal panel="history" title="H.E.R.B.I.E." close={() => setPanel(null)} busy={false} opener={opener.current}>{history}</Modal>}
     {sources && !wide && <Modal panel="sources" title="Sources" close={closeSources} busy={false} opener={opener.current}><SourceList selection={sources} /></Modal>}
     {panel === "rename" && <Modal panel="rename" title="Rename conversation" close={() => setPanel(null)} busy={busy} opener={opener.current}>

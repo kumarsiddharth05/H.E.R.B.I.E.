@@ -23,6 +23,7 @@ class ApiSettings(BaseModel):
     upstream_timeout: float = Field(20, gt=0, le=120)
     readiness_timeout: float = Field(5, gt=0, le=30)
     max_in_flight: int = Field(4, ge=1, le=16)
+    editorial_images: bool = False
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -60,6 +61,7 @@ class ApiSettings(BaseModel):
             "upstream_timeout": ("HERBIE_API_UPSTREAM_TIMEOUT", "20"),
             "readiness_timeout": ("HERBIE_API_READINESS_TIMEOUT", "5"),
             "max_in_flight": ("HERBIE_API_MAX_IN_FLIGHT", "4"),
+            "editorial_images": ("HERBIE_EDITORIAL_IMAGES", "true"),
         }
         return cls.model_validate(
             {name: env.get(key, default) for name, (key, default) in defaults.items()}
@@ -151,6 +153,8 @@ class ChatRequest(BaseModel):
     continuity: str | None = Field(default=None, max_length=32, examples=["mcu", "Earth-616"])
     provider: ProviderName | None = None
     model: str | None = Field(default=None, min_length=1, max_length=120)
+
+    regenerate_message_id: UUID4 | None = None
 
     @field_validator("message")
     @classmethod

@@ -26,12 +26,13 @@ from herbie.api_models import (
 from herbie.assistant_response import AssistantResponse
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
+from herbie.editorial_images import article_image
 from herbie.llm import Target
 from herbie.llm_config import configured_targets, environment
 from herbie.llm_providers import OVH_FREE_OLALA, InferbaseProvider, OvhFreeProvider
 from herbie.model_first import ProviderBudget, TurnFailure, converse
 from herbie.provider_registry import ROUTES, qualification, v2_environment
-from herbie.query_resolution import registry
+from herbie.query_resolution import registry, resolve
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
 from herbie.upstash_index import UpstashIndex, connect
@@ -323,7 +324,24 @@ class ApiService:
     def _model_chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
         snapshot, messages = None, []
         if request.conversation_id is not None:
-            snapshot, messages = self.conversations.read(str(request.conversation_id), limit=6)
+            snapshot, messages = self.conversations.read(str(request.conversation_id), limit=20)
+        replaced = str(request.regenerate_message_id) if request.regenerate_message_id else None
+        regeneration_user = None
+        if replaced:
+            if (
+                not snapshot
+                or len(messages) < 2
+                or messages[-1].id != replaced
+                or (messages[-1].role, messages[-2].role) != ("assistant", "user")
+                or messages[-2].text != request.message
+            ):
+                raise ApiError(
+                    409, "stale_answer", "Only the latest saved answer can be regenerated."
+                )
+            regeneration_user = messages[-2]
+            messages = messages[:-2]
+        scope = regeneration_user.continuity if regeneration_user else request.continuity
+
         try:
             owner, names = registry(self.settings.knowledge_db)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
@@ -396,7 +414,7 @@ class ApiService:
             try:
                 answer, response = converse(
                     request.message,
-                    request.continuity,
+                    scope,
                     messages,
                     names,
                     reader,
@@ -447,21 +465,57 @@ class ApiService:
                     "generation_failed",
                     f"The provider did not return a valid turn. Reference {trace}.",
                 ) from None
+        if (
+            response.v2
+            and response.v2.depth == "deep"
+            and not messages
+            and not response.abstained
+            and self.settings.editorial_images
+            and deadline.remaining() > 4
+        ):
+            subjects = {
+                mention.candidates[0].title
+                for mention in resolve(request.message, names)
+                if mention.status == "resolved" and len(mention.candidates) == 1
+            }
+            if len(subjects) == 1:
+                title = subjects.pop()
+                same_topic = any(citation.title == title for citation in response.citations)
+                if (
+                    response.continuity
+                    and not response.continuity.universes
+                    and (same_topic or not response.continuity.media)
+                ):
+                    response.v2.illustration = article_image(
+                        title, env.get("HERBIE_WIKIMEDIA_CONTACT", "")
+                    )
         deadline.remaining()
         result = ChatResponse(answer=answer, **response.model_dump())
         if snapshot is not None:
             event("persistence", "starting")
             try:
-                user, assistant = self.conversations.append_turn(
-                    snapshot,
-                    question=request.message,
-                    effective_query=request.message,
-                    continuity=request.continuity,
-                    answer=answer,
-                    status=response.status,
-                    response_json=response.model_dump_json(),
-                    check_active=deadline.remaining,
-                )
+                if regeneration_user is not None and replaced:
+                    self.conversations.replace_latest_answer(
+                        snapshot,
+                        replaced,
+                        answer=answer,
+                        status=response.status,
+                        response_json=response.model_dump_json(),
+                        check_active=deadline.remaining,
+                    )
+                    user_id, assistant_id = regeneration_user.id, replaced
+                else:
+                    user, assistant = self.conversations.append_turn(
+                        snapshot,
+                        question=request.message,
+                        effective_query=request.message,
+                        continuity=request.continuity,
+                        answer=answer,
+                        status=response.status,
+                        response_json=response.model_dump_json(),
+                        check_active=deadline.remaining,
+                    )
+                    user_id, assistant_id = user.id, assistant.id
             except (ApiError, ConversationError, sqlite3.Error, OSError) as exc:
                 event("persistence", "failed", reason=type(exc).__name__)
                 raise
@@ -469,8 +523,8 @@ class ApiService:
                 {
                     **result.model_dump(),
                     "conversation_id": snapshot.id,
-                    "user_message_id": user.id,
-                    "assistant_message_id": assistant.id,
+                    "user_message_id": user_id,
+                    "assistant_message_id": assistant_id,
                 }
             )
         event("turn", "ok", persisted=snapshot is not None)
@@ -479,7 +533,11 @@ class ApiService:
     def chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
         if self.settings.engine == "v2":
             return self._model_chat(request, deadline)
-        if request.provider is not None or request.model is not None:
+        if (
+            request.provider is not None
+            or request.model is not None
+            or request.regenerate_message_id
+        ):
             raise ApiError(422, "unsupported_provider_selection", "Select a provider in V2 mode.")
         try:
             owner, names = registry(self.settings.knowledge_db)

@@ -208,9 +208,12 @@ def create_app(
     def list_conversations(
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+        q: Annotated[str, Query(max_length=80)] = "",
     ) -> ConversationPage:
-        """List conversations from newest to oldest."""
-        rows, total = service.conversations.list_conversations(limit=limit, offset=offset)
+        """List or search conversation titles from newest to oldest."""
+        rows, total = service.conversations.list_conversations(
+            limit=limit, offset=offset, query=q.strip()
+        )
         return ConversationPage(
             conversations=[ConversationResponse.model_validate(row) for row in rows],
             pagination=_page(total, limit, offset, len(rows)),

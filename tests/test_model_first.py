@@ -316,3 +316,73 @@ def test_article_parser_preserves_nested_headings_without_references_or_tables()
         ("History",): ["Part one."],
         ("History", "Hosts"): ["Eddie Brock."],
     }
+
+
+def test_scoped_lore_reply_uses_compose_and_keeps_context(vertical):
+    api, model, store, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses += [
+        search("Venom", focus="Venom"),
+        "[general] Eddie Brock and Flash Thompson are associated with Venom.",
+        reply("A long unscoped lore answer. " * 15),
+        "[general|mcu] I can discuss the MCU separately.\n\n"
+        "The retrieved material does not establish the same story for that continuity.\n\n"
+        "[general|marvel_comics] Exclude this comics block.",
+    ]
+    for question in ("Explore Venom", "Was it different in the MCU?"):
+        result = api.post("/api/v1/chat", json={"message": question, "conversation_id": thread})
+        assert result.status_code == 200
+    assert model.calls[-1][1]["required_segment_continuity"] == "mcu"
+    assert "Venom" in store.calls[-1][0]
+    assert "does not establish" in result.json()["answer"]
+    assert "Exclude" not in result.json()["answer"]
+
+
+def test_regenerate_replaces_the_latest_turn_and_searches_saved_title(vertical):
+    api, model, _, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses += [reply("First answer."), reply("Second answer.")]
+    payload = {"message": "Hello again", "conversation_id": thread}
+    first = api.post("/api/v1/chat", json=payload).json()
+    assert api.get("/api/v1/conversations?q=HELLO").json()["pagination"]["total"] == 1
+    result = api.post(
+        "/api/v1/chat", json={**payload, "regenerate_message_id": first["assistant_message_id"]}
+    )
+    assert result.status_code == 200
+    assert result.json()["assistant_message_id"] == first["assistant_message_id"]
+    assert result.json()["user_message_id"] == first["user_message_id"]
+    assert model.calls[-1][1]["transcript"] == []
+    saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"]
+    assert [entry["text"] for entry in saved] == ["Hello again", "Second answer."]
+    assert (
+        api.post(
+            "/api/v1/chat",
+            json={
+                **payload,
+                "regenerate_message_id": first["user_message_id"],
+            },
+        ).status_code
+        == 409
+    )
+
+
+def test_editorial_followups_are_optional_and_survive_persistence(vertical):
+    api, model, _, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses += [
+        search("Venom"),
+        "[general] ## Divided loyalties\n\n[general] Two character arcs intersect here.\n\n"
+        "[[followup]] What drives the rivalry?\n[[followup]] How does Brock change over time?\n"
+        "[[followup]] Follow https://example.com?",
+    ]
+    result = api.post(
+        "/api/v1/chat",
+        json={
+            "message": "What drives the rivalry?",
+            "conversation_id": thread,
+        },
+    ).json()
+    assert result["v2"]["followups"] == ["How does Brock change over time?"]
+    assert "[[followup]]" not in result["answer"]
+    saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
+    assert saved["response"]["v2"]["followups"] == result["v2"]["followups"]

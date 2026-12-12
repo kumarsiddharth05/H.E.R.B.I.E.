@@ -161,7 +161,8 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Compare the adaptations" }).click();
-  await expect(page.getByLabel("Ask a Marvel question")).toHaveValue("Compare the adaptations");
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({ message: "Compare the adaptations", provider: "cloudflare", conversation_id: requests[0].conversation_id });
 });
 
 test("switches qualified providers without replacing the conversation", async ({ page }) => {
@@ -225,6 +226,7 @@ for (const theme of ["dark", "light"] as const) {
   test(`desktop ${theme} workspace and source inspection`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(value => localStorage.setItem("herbie-theme", value), theme);
     await stubApi(page);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Ask H.E.R.B.I.E." })).toBeVisible();
@@ -243,6 +245,7 @@ for (const theme of ["dark", "light"] as const) {
   test(`mobile ${theme} history, transcript and citation sheet`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(value => localStorage.setItem("herbie-theme", value), theme);
     await stubApi(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Open conversation history" }).click();
@@ -311,8 +314,10 @@ test("theme preference persists and system follows browser preference", async ({
   await stubApi(page);
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Dark theme" }).click();
   await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("button", { name: "Dark theme" })).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
   await page.getByRole("button", { name: "System theme" }).click();

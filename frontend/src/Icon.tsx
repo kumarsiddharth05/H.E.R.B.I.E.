@@ -1,6 +1,8 @@
 const paths = {
   plus: "M12 5v14M5 12h14",
   menu: "M4 6h16M4 12h16M4 18h16",
+  refresh: "M20 11a8 8 0 1 0-2 6M20 5v6h-6",
+  search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM16 16l4 4",
   panel: "M3 5h18v14H3zM9 5v14",
   chat: "M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l4-4h9a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM7 9h10M7 13h6",
   arrow: "M5 12h14m-6-6 6 6-6 6",

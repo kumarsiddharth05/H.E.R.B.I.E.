@@ -1,6 +1,19 @@
 # H.E.R.B.I.E.
 
-## Try the V2 conversation preview
+## Run the V3 workspace
+
+From the project root, run `npm ci`, `npm --prefix frontend ci` and
+`npm run dev:v3` with the local Python environment installed. Open the
+local workspace and select an available free provider in the top bar.
+[Local workspace](http://127.0.0.1:5173)
+
+V3 uses the expanded corpus at `data/v3-knowledge.sqlite` when present.
+An explicit `HERBIE_API_KNOWLEDGE_DB` takes precedence. The V2 engine and
+public transcript contracts are shared with V3, and the previous interface
+is preserved on `redesign/model-first`.
+[V3 implementation and verification](docs/v3_marvel_intelligence.md)
+
+## V2 provider configuration
 
 Run `npm run dev:v2` from the project root and open the local workspace.
 Choose a provider and model in the composer. You can switch routes within a

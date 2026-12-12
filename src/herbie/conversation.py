@@ -169,17 +169,23 @@ class ConversationStore:
         return conversation
 
     def list_conversations(
-        self, *, limit: int = 20, offset: int = 0
+        self, *, limit: int = 20, offset: int = 0, query: str = ""
     ) -> tuple[list[Conversation], int]:
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError("invalid conversation page")
         if not self.path.is_file():
             return [], 0
         with self._transaction() as db:
-            total = db.execute("SELECT count(*) FROM conversations").fetchone()[0]
+            db.create_function("casefold", 1, str.casefold, deterministic=True)
+            predicate = "WHERE instr(casefold(coalesce(title, '')), ?) > 0" if query else ""
+            arguments = (query.casefold(),) if query else ()
+            total = db.execute(
+                f"SELECT count(*) FROM conversations {predicate}", arguments
+            ).fetchone()[0]
             rows = db.execute(
-                "SELECT * FROM conversations ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+                f"SELECT * FROM conversations {predicate} "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*arguments, limit, offset),
             ).fetchall()
         return [Conversation(**row) for row in rows], total
 
@@ -279,6 +285,39 @@ class ConversationStore:
             if check_active is not None:
                 check_active()
         return user, assistant
+
+    def replace_latest_answer(
+        self,
+        conversation: Conversation,
+        message_id: str,
+        *,
+        answer: str,
+        status: str,
+        response_json: str,
+        check_active: Callable[[], object],
+    ) -> None:
+        with self._transaction(write=True) as db:
+            check_active()
+            current = self._conversation(db, conversation.id)
+            latest = db.execute(
+                "SELECT id, role FROM messages WHERE conversation_id = ? "
+                "ORDER BY position DESC LIMIT 1",
+                (conversation.id,),
+            ).fetchone()
+            if (
+                current.revision != conversation.revision
+                or not latest
+                or (latest["id"], latest["role"]) != (message_id, "assistant")
+            ):
+                raise ConversationConflict("The conversation's latest answer changed.")
+            db.execute(
+                "UPDATE messages SET text = ?, status = ?, response_json = ? WHERE id = ?",
+                (answer, status, response_json, message_id),
+            )
+            db.execute(
+                "UPDATE conversations SET revision = revision + 1 WHERE id = ?", (current.id,)
+            )
+            check_active()
 
     def rename(self, conversation_id: str, title: str) -> Conversation:
         title = " ".join(title.split())

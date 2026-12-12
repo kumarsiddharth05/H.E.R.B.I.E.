@@ -3,11 +3,11 @@
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from herbie.normalize import make_chunks, make_entity, normalize_text
-from herbie.records import SourceDocument, WikidataIdentity, canonical_json
+from herbie.records import SourceDocument, WikidataIdentity, canonical_json, parse_document
 
 DATABASE_VERSION = 1
 APPLICATION_ID = 0x48455242  # HERB
@@ -92,7 +92,7 @@ def ingest(
                 result.modified += 1
             elif enrichment != old_wikidata:
                 result.enrichment_updated += 1
-                source = SourceDocument(**json.loads(old_record))
+                source = parse_document(json.loads(old_record))
             else:
                 result.unchanged += 1
                 continue
@@ -120,7 +120,19 @@ def write_document(
 ) -> None:
     text = normalize_text(source.text)
     entity = make_entity(source, text, identity)
-    chunks = make_chunks(source, entity.entity_id, text)
+    if source.sections:
+        chunks = [
+            chunk
+            for ordinal, part in enumerate(source.sections)
+            for chunk in make_chunks(
+                replace(source, section=" › ".join(part.path) or None, extraction_scope="section"),
+                entity.entity_id,
+                normalize_text(part.text),
+                section_ordinal=ordinal,
+            )
+        ]
+    else:
+        chunks = make_chunks(source, entity.entity_id, text)
     if not chunks:
         raise ValueError(f"document {source.document_id} has no usable normalized text")
     db.execute(

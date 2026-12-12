@@ -11,12 +11,20 @@ from herbie.llm_config import DEFAULT_MODELS, environment
 from herbie.llm_providers import CLOUDFLARE_GPT_OSS
 
 
-def configure_local(*, offline: bool = False, verified_groq: bool = False) -> None:
+def configure_local(
+    *, offline: bool = False, verified_groq: bool = False, prefer_expanded_corpus: bool = False
+) -> None:
     env = environment()
     pilot = Path("data/module2-smoke.sqlite")
-    if not env.get("HERBIE_API_KNOWLEDGE_DB") and not Path("data/knowledge.sqlite").is_file():
-        if pilot.is_file():
+    expanded = Path("data/v3-knowledge.sqlite")
+    if not env.get("HERBIE_API_KNOWLEDGE_DB"):
+        if prefer_expanded_corpus and expanded.is_file():
+            os.environ["HERBIE_API_KNOWLEDGE_DB"] = str(expanded)
+        elif pilot.is_file() and not Path("data/knowledge.sqlite").is_file():
             os.environ["HERBIE_API_KNOWLEDGE_DB"] = str(pilot)
+
+    if prefer_expanded_corpus and not env.get("HERBIE_API_UPSTREAM_TIMEOUT"):
+        os.environ["HERBIE_API_UPSTREAM_TIMEOUT"] = "28"
 
     if offline:
         os.environ.update(
@@ -53,6 +61,7 @@ def configure_local(*, offline: bool = False, verified_groq: bool = False) -> No
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", choices=("v1", "v2"))
+    parser.add_argument("--prefer-expanded-corpus", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--offline", action="store_true", help="Disable hosted retrieval and generation"
@@ -66,7 +75,11 @@ def main() -> None:
     if args.engine:
         os.environ["HERBIE_ENGINE"] = args.engine
     try:
-        configure_local(offline=args.offline, verified_groq=args.use_verified_groq)
+        configure_local(
+            offline=args.offline,
+            verified_groq=args.use_verified_groq,
+            prefer_expanded_corpus=args.prefer_expanded_corpus,
+        )
     except ValueError as exc:
         parser.error(str(exc))
 

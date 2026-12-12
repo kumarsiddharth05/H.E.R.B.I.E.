@@ -1,14 +1,14 @@
 """Turn untrusted model Markdown into provenance-bearing transcript segments."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from herbie.assistant_response import CitationResponse, Segment
-from herbie.query_resolution import MEDIUM
+from herbie.query_resolution import MEDIUM, continuity
 from herbie.retrieval import Passage
 
 LABEL = re.compile(
-    r"^\[(general|sourced|speculation|conversation)(?:\|([\w-]{1,32}))?\][ \t]*(?:\n[ \t]*)?",
+    r"^\[(general|sourced|speculation|conversation)(?:\|([\w -]{1,32}))?\][ \t]*(?:\n[ \t]*)?",
     re.IGNORECASE,
 )
 REFERENCE = r"(e-[\w-]+|e\d+|\d+|source[ _:-]+\d+)"
@@ -23,6 +23,31 @@ META_LINE = re.compile(
 )
 BLOCK = re.compile(r"\n[ \t]*\n")
 SENTENCE = re.compile(r"""[.!?]["'”’)*_]*(?=\s|$)""")
+
+
+FOLLOWUP = re.compile(r"(?im)^[ \t]*\[\[followup\]\][ \t]*(.*)$")
+
+
+def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
+    def question_key(value: str) -> str:
+        return " ".join(re.findall(r"\w+", value.casefold()))
+
+    seen = {question_key(value) for value in asked}
+    questions = []
+    for raw in FOLLOWUP.findall(text)[:8]:
+        value = raw.strip()
+        key = question_key(value)
+        if (
+            12 <= len(value) <= 160
+            and value.endswith("?")
+            and key not in seen
+            and not (URL.search(value) or LINK.search(value) or REF.search(value))
+        ):
+            seen.add(key)
+            questions.append(value)
+            if len(questions) == 3:
+                break
+    return FOLLOWUP.sub("", text).strip(), questions
 
 
 def _split_long(text: str):
@@ -72,6 +97,28 @@ def parse_answer(
             blocks[-1] = last[: ends[-1].end()] if ends else ""
             degradation("unfinished_tail_removed")
 
+    def label_scope(label):
+        raw = label[2] if label else None
+        if not raw:
+            return None
+        normalized = raw.strip().casefold().replace(" ", "_")
+        return (
+            required_scope
+            if required_scope and normalized == required_scope.casefold()
+            else normalized
+        )
+
+    validated_scope = False
+    if required_scope in MEDIUM:
+        for block in blocks:
+            label = LABEL.match(block.strip())
+            if label_scope(label) == required_scope:
+                validated_scope = True
+                break
+            prose = block.strip()[label.end() :] if label else block
+            if not label_scope(label) and continuity(prose, None).media == (required_scope,):
+                validated_scope = True
+                break
     segments: list[Segment] = []
     citations: dict[str, CitationResponse] = {}
     for block in blocks:
@@ -80,7 +127,7 @@ def parse_answer(
         basis = label[1].lower() if label else "conversation" if direct else "general"
         if expanded_reply and basis == "conversation":
             basis = "general"
-        scope = label[2] if label else None
+        scope = label_scope(label)
         if label:
             value = value[label.end() :].strip()
         value, link_count = LINK.subn(r"\1", value)
@@ -97,8 +144,23 @@ def parse_answer(
             degradation("empty_block_removed")
             continue
         if required_scope and (not direct or basis != "conversation") and scope != required_scope:
-            degradation("continuity_block_removed")
-            continue
+            detected = continuity(value, None)
+            incompatible = detected.universes or any(
+                media != required_scope for media in detected.media
+            )
+            if scope or not validated_scope or incompatible:
+                event(
+                    "verify",
+                    "degraded",
+                    reason="continuity_block_removed",
+                    scope_error="conflicting" if scope or incompatible else "unmarked",
+                )
+                continue
+            # The response has an explicit medium anchor. Keep this prose as unverified,
+            # without promoting an omitted scope marker into sourced evidence.
+            if basis == "sourced":
+                basis = "general"
+            degradation("missing_scope_marker_retained")
         refs = tuple(ref for ref in raw_refs if ref in evidence)
         if len(refs) != len(raw_refs):
             degradation("unknown_citation_removed")
@@ -134,6 +196,7 @@ def parse_answer(
                 attribution=provenance.get("attribution"),
                 attribution_url=provenance.get("attribution_url"),
                 chunk_id=passage.chunk_id,
+                excerpt=passage.content[:1800],
             )
         if scope not in MEDIUM and scope != required_scope:
             scope = None

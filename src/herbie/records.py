@@ -27,6 +27,13 @@ def canonical_json(value: object) -> str:
 
 
 @dataclass(frozen=True)
+class SourceSection:
+    path: tuple[str, ...]
+    text: str
+    content_hash: str
+
+
+@dataclass(frozen=True)
 class SourceDocument:
     document_id: str
     title: str
@@ -44,10 +51,13 @@ class SourceDocument:
     extraction_scope: str = "lead"
     section: str | None = None
     schema_version: int = SOURCE_SCHEMA_VERSION
+    sections: tuple[SourceSection, ...] = ()
 
     def fingerprint(self) -> str:
         record = asdict(self)
         del record["retrieved_at"]
+        if not self.sections:
+            del record["sections"]
         return sha256(canonical_json(record))
 
 
@@ -106,8 +116,37 @@ def parse_document(raw: object) -> SourceDocument:
     columns = {field.name for field in fields(SourceDocument)}
     if raw.keys() - columns:
         raise ValueError("unknown fields in source record")
+    parts = raw.get("sections", [])
+    if not isinstance(parts, (list, tuple)) or len(parts) > 512:
+        raise ValueError("invalid source section list")
+    sections = []
+    for part in parts:
+        if (
+            not isinstance(part, dict)
+            or set(part) != {"path", "text", "content_hash"}
+            or not isinstance(part["path"], (list, tuple))
+            or not all(isinstance(name, str) and name.strip() for name in part["path"])
+            or not isinstance(part["text"], str)
+            or not part["text"].strip()
+            or sha256(part["text"]) != part["content_hash"]
+        ):
+            raise ValueError("invalid source section")
+        sections.append(SourceSection(tuple(part["path"]), part["text"], part["content_hash"]))
+    if sections and (
+        raw.get("extraction_scope") != "full_article"
+        or raw.get("text") != "\n\n".join(part.text for part in sections)
+    ):
+        raise ValueError("section prose does not match the complete source record")
     try:
-        doc = SourceDocument(**({"revision_id": None, "revision_url": None} | raw))
+        doc = SourceDocument(
+            **(
+                {"revision_id": None, "revision_url": None}
+                | raw
+                | {
+                    "sections": tuple(sections),
+                }
+            )
+        )
     except TypeError as exc:
         raise ValueError("missing required source fields") from exc
     required = (

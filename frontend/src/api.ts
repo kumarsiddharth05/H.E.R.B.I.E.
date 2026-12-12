@@ -9,6 +9,15 @@ export interface Continuity {
   explicit_filter: string | null;
 }
 
+export interface EditorialImage {
+  url: string;
+  source_url: string;
+  caption: string;
+  attribution: string;
+  license: string;
+  license_url: string;
+}
+
 export interface Citation {
   id: string;
   title: string | null;
@@ -20,6 +29,7 @@ export interface Citation {
   license_url: string | null;
   attribution: string | null;
   attribution_url: string | null;
+  excerpt?: string | null;
 }
 
 export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud" | "gemini" | "openrouter" | "nvidia";
@@ -65,6 +75,7 @@ export interface AssistantResponse {
     provider: Provider;
     clarification_choices?: string[];
     incomplete?: boolean;
+    illustration?: EditorialImage | null;
   } | null;
 }
 
@@ -117,14 +128,14 @@ async function request<T>(path: string, method = "GET", payload?: object): Promi
 }
 
 export const api = {
-  list: (offset = 0) => request<Page & { conversations: Conversation[] }>(`/conversations?limit=24&offset=${offset}`),
+  list: (offset = 0, query = "") => request<Page & { conversations: Conversation[] }>(`/conversations?limit=24&offset=${offset}&q=${encodeURIComponent(query)}`),
   read: (id: string, offset = 0) => request<Page & { conversation: Conversation; messages: Message[] }>(`/conversations/${encodeURIComponent(id)}?limit=50&offset=${offset}`),
   create: () => request<Conversation>("/conversations", "POST"),
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
   capabilities: () => request<Capabilities>("/capabilities"),
-  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string) =>
-    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}) }),
+  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string) =>
+    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}) }),
 };
 
 export function describeError(error: unknown) {

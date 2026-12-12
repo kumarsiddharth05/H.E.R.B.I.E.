@@ -81,7 +81,9 @@ def make_entity(
     )
 
 
-def make_chunks(source: SourceDocument, entity_id: str, text: str) -> list[KnowledgeChunk]:
+def make_chunks(
+    source: SourceDocument, entity_id: str, text: str, *, section_ordinal: int | None = None
+) -> list[KnowledgeChunk]:
     tokens = list(TOKEN.finditer(text))
     ends = [token.end() for token in tokens]
     paragraphs = sorted({bisect_right(ends, line.start()) for line in re.finditer(r"\n+", text)})
@@ -110,10 +112,13 @@ def make_chunks(source: SourceDocument, entity_id: str, text: str) -> list[Knowl
                     first_char,
                     last_char,
                     digest,
+                    *([] if section_ordinal is None else [section_ordinal]),
                 ]
             )
         )
-        scope, evidence = coverage(passage)
+        scope, evidence = coverage(
+            passage if section_ordinal is None else f"{source.section or ''} {passage}"
+        )
         chunks.append(
             KnowledgeChunk(
                 chunk_id=chunk_id,

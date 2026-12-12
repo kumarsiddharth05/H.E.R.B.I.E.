@@ -28,6 +28,7 @@ class CitationResponse(BaseModel):
     attribution: str | None
     attribution_url: str | None
     chunk_id: str | None = None
+    excerpt: str | None = None
 
 
 class ClaimResponse(BaseModel):
@@ -46,6 +47,15 @@ class Segment(BaseModel):
     continuity: str | None
 
 
+class EditorialImage(BaseModel):
+    url: str
+    source_url: str
+    caption: str
+    attribution: str
+    license: str
+    license_url: str
+
+
 class V2Details(BaseModel):
     schema_version: Literal[2] = 2
     segments: list[Segment]
@@ -62,6 +72,8 @@ class V2Details(BaseModel):
     retrieval_unavailable: bool
     clarification_choices: tuple[str, ...] = ()
     incomplete: bool = False
+    depth: Literal["brief", "standard", "deep"] = "brief"
+    illustration: EditorialImage | None = None
 
 
 ChatStatus = Literal[

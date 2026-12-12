@@ -11,7 +11,9 @@
     "backend:offline": "node scripts/python.mjs -m herbie.local_api --offline",
     "frontend": "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort",
     "build": "npm --prefix frontend run build",
-    "test": "node scripts/python.mjs -m pytest && npm --prefix frontend test"
+    "test": "node scripts/python.mjs -m pytest && npm --prefix frontend test",
+    "dev:v3": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:v3\" \"npm:frontend\"",
+    "backend:v3": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

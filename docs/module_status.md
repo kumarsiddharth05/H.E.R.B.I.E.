@@ -1,5 +1,14 @@
 # Module status
 
+## V3 Marvel intelligence
+
+The reference-driven Chrome workspace, optional editorial response fields,
+latest-answer regeneration and the separate 425-passage corpus are in
+review. Live verification covers conversational persistence, provider switching,
+generated editorial copy, and the expanded retrieval namespace. Production
+qualification remains open on grounded answer quality and extended conversation.
+[V3 implementation and verification](v3_marvel_intelligence.md)
+
 ## V2 model-first preview
 
 The opt-in V2 workspace, API and conversation path are implemented. V1 remains

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, describeError, isProvider, type Capabilities, type Conversation, type Message, type Provider } from "./api";
 
-type Work = "opening" | "sending" | "saving" | "history";
+type Work = "opening" | "sending" | "saving" | "history" | "regenerating";
 export const conversationTitle = (conversation: Conversation | null) => conversation?.title ?? "New conversation";
 
 export function useWorkspace() {
@@ -110,8 +110,8 @@ export function useWorkspace() {
     });
   }
 
-  async function send(customUniverse: string) {
-    const question = draft.trim();
+  async function send(customUniverse: string, followup?: string) {
+    const question = (followup ?? draft).trim();
     if (!question || operation.current || providerOption?.available === false) return;
     const continuity = scope === "universe" ? customUniverse.trim() : scope;
     if (scope === "universe" && !/^Earth[\s\-–—‑]*[0-9]{1,7}[A-Za-z]?$/i.test(continuity)) {
@@ -139,7 +139,7 @@ export function useWorkspace() {
         await read(id);
         await refreshList();
       } catch (error) {
-        if (error instanceof ApiError && error.status === 429 && capabilities?.engine === "v2") {
+        if (error instanceof ApiError && [429, 502, 503, 504].includes(error.status) && capabilities?.engine === "v2") {
           void api.capabilities().then(setCapabilities).catch(() => {});
         }
         if (id && (!(error instanceof ApiError) || [409, 504].includes(error.status))) {
@@ -148,6 +148,21 @@ export function useWorkspace() {
         throw error;
       } finally {
         setPending("");
+      }
+    });
+  }
+
+  async function regenerate(messageId: string) {
+    const user = messages.at(-2);
+    if (!current || user?.role !== "user" || messages.at(-1)?.id !== messageId
+      || capabilities?.engine !== "v2" || providerOption?.available === false) return;
+    const id = current.id;
+    await run("regenerating", async () => {
+      try {
+        await api.chat(id, user.text, null, provider, model, messageId);
+      } finally {
+        await read(id).catch(() => {});
+        void api.capabilities().then(setCapabilities).catch(() => {});
       }
     });
   }
@@ -196,7 +211,7 @@ export function useWorkspace() {
   }
 
   return {
-    list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
+    regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
     setDraft, setScope, capabilities, providerOption, selection, setSelection, start, open, send, rename, remove, older,
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
     refreshHistory: () => run("history", () => refreshList()),

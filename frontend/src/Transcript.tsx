@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import type { AssistantResponse, Citation, Message, Segment } from "./api";
+import remarkGfm from "remark-gfm";
+import type { AssistantResponse, Citation, EditorialImage, Message, Segment } from "./api";
+import { RobotMark } from "./Brand";
 import { Icon } from "./Icon";
 import styles from "./workspace.module.css";
 
@@ -23,15 +25,6 @@ export interface SourceSelection {
   messageId: string;
   response: AssistantResponse;
   sourceId?: string;
-}
-
-export function BrandMark({ hero = false }: { hero?: boolean }) {
-  return <span className={hero ? styles.heroMark : styles.brandMark} aria-hidden="true">
-    <svg viewBox="0 0 42 42" fill="none">
-      <path d="M13.5 9 9 13.5v15l4.5 4.5h15l4.5-4.5v-15L28.5 9z" fill="currentColor" opacity=".22" />
-      <path d="M12 9H9v3m21-3h3v3M9 30v3h3m21-3v3h-3M15.5 15v12m11-12v12m-11-6h11" stroke="currentColor" strokeWidth="2.65" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
-  </span>;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -65,13 +58,39 @@ function answerText(segment: Segment) {
     : segment.text;
 }
 
-function Markdown({ text }: { text: string }) {
-  return <ReactMarkdown skipHtml disallowedElements={["a", "img"]} unwrapDisallowed>{text}</ReactMarkdown>;
+function Markdown({ text, references }: { text: string; references: ReactNode }) {
+  const endsInParagraph = /^(?![#>]|\s*[-*+]\s|\s*\d+\.\s|\s*`{3}|\s*\|)/.test(text.trimStart());
+  return <>
+    <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} disallowedElements={["a", "img", "input"]} unwrapDisallowed
+      components={{ p: ({ node, children }) => <p>{children}
+        {endsInParagraph && node?.position?.end.offset === text.trimEnd().length && references}</p> }}>
+      {text}
+    </ReactMarkdown>
+    {!endsInParagraph && references}
+  </>;
 }
 
-export function TranscriptMessage({ message, inspect, follow }: { message: Message; inspect: (selection: SourceSelection) => void; follow?: (question: string) => void }) {
+function Illustration({ artwork }: { artwork: EditorialImage }) {
+  const [failed, setFailed] = useState(false);
+  const image = safeUrl(artwork.url);
+  const source = safeUrl(artwork.source_url);
+  const license = safeUrl(artwork.license_url);
+  if (failed || !image?.startsWith("https://upload.wikimedia.org/wikipedia/commons/")
+    || !source?.startsWith("https://commons.wikimedia.org/wiki/File:")) return null;
+  return <figure className={styles.editorialFigure}>
+    <a href={source} target="_blank" rel="noreferrer" aria-label={`Open illustration source for ${artwork.caption}`}>
+      <img src={image} alt={artwork.caption} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      <span><Icon name="external" size={15} /></span>
+    </a>
+    <figcaption>{artwork.caption}<br />{artwork.attribution}
+      {license && <> · <a href={license} target="_blank" rel="noreferrer">{artwork.license}</a></>}
+    </figcaption>
+  </figure>;
+}
+
+export function TranscriptMessage({ message, inspect, follow, regenerate }: { message: Message; inspect: (selection: SourceSelection) => void; follow?: (question: string) => void; regenerate?: () => void }) {
   if (message.role === "user") return <div className={styles.userTurn}>
-    <p>{message.text}</p><span className={styles.userMark} aria-hidden="true">You</span>
+    <p>{message.text}</p>
   </div>;
   const response = message.response;
   const v2 = response?.v2;
@@ -86,22 +105,22 @@ export function TranscriptMessage({ message, inspect, follow }: { message: Messa
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
   return <article className={styles.assistantTurn} aria-label="H.E.R.B.I.E. response">
-    <div className={styles.byline}><BrandMark /><strong>H.E.R.B.I.E.</strong>
+    <div className={styles.byline}><RobotMark /><strong>HERBIE</strong>
       {continuity.map(scope => <span key={scope} className={styles.continuityPill}>{scopeName(scope)}</span>)}
       {scopes?.status === "universe_unverified" && <span className={styles.statusPill}>Universe unverified</span>}
     </div>
     {label && <div className={styles.statusLine}><span className={styles.statusPill}>{label}</span></div>}
+    {v2?.illustration && <Illustration key={v2.illustration.url} artwork={v2.illustration} />}
     {response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
       {basisNames[segment.basis] && segment.basis !== segments[index - 1]?.basis &&
         <span className={styles.basis}>{basisNames[segment.basis]}</span>}
       {segment.continuity && segment.continuity !== segments[index - 1]?.continuity &&
         !continuity.includes(segment.continuity) && <span className={styles.basis}>{scopeName(segment.continuity)}</span>}
-      <Markdown text={answerText(segment)} />
-      {segment.refs.map(ref => {
+      <Markdown text={answerText(segment)} references={segment.refs.map(ref => {
         const number = citations.findIndex(citation => citation.id === ref) + 1;
         return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)}
           aria-label={`Inspect source ${number}`}>{number}</button>;
-      })}
+      })} />
     </div>) : <p className={styles.answer}>{message.text}</p>}
     {v2?.incomplete && <p className={styles.basis} role="status">Response incomplete</p>}
     {response?.v2?.retrieval_unavailable && <p className={styles.basis}>Some source lookup was unavailable.</p>}
@@ -109,7 +128,7 @@ export function TranscriptMessage({ message, inspect, follow }: { message: Messa
       <strong>Still unanswered</strong>
       <ul>{response.unanswered.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
     </div>}
-    {!!citations.length && <div className={styles.citationRow} aria-label="Cited sources">
+    {!v2 && !!citations.length && <div className={styles.citationRow} aria-label="Cited sources">
       {citations.map((citation, index) => <button className={styles.citationCard} key={citation.id} onClick={() => openSources(citation.id)}>
         <span className={styles.citationIcon}><Icon name="source" size={17} /></span>
         <span className={styles.citationLabel}><strong>{citation.title ?? citation.id}</strong><small>{scopeName(citation.continuity)}</small></span>
@@ -118,12 +137,17 @@ export function TranscriptMessage({ message, inspect, follow }: { message: Messa
     </div>}
     <div className={styles.messageActions}>
       <CopyButton text={message.text} />
-      {follow && response?.v2?.followups.map((question, index) =>
-        <button key={index} className={styles.quietButton} onClick={() => follow(question)}>{question}</button>)}
+      {regenerate && <button className={styles.quietButton} onClick={regenerate} aria-label="Regenerate latest answer"
+        title="Regenerate latest answer"><Icon name="refresh" size={16} /></button>}
       {!!citations.length && <button className={styles.quietButton} onClick={() => openSources()}>
         <Icon name="layers" size={15} /> Sources
       </button>}
     </div>
+    {!!v2?.followups.length && follow && <div className={styles.followups} aria-label="Follow-up questions">
+      {v2.followups.map(question => <button key={question} className={styles.quietButton} onClick={() => follow(question)}>
+        <Icon name="arrow" size={15} />{question}
+      </button>)}
+    </div>}
   </article>;
 }
 
@@ -156,6 +180,7 @@ function SourceCard({ citation, index, response }: { citation: Citation; index: 
     {!!claims.length && <div className={styles.claims}><h4>Linked claims</h4><ul>
       {claims.map((claim, index) => <li key={index}>{claim.kind === "inference" && <strong>Inference · </strong>}{claim.text}</li>)}
     </ul></div>}
+    {citation.excerpt && <blockquote className={styles.sourceExcerpt}>{citation.excerpt}</blockquote>}
     <div className={styles.openReference}><SourceLink value={citation.source_url} label="Open source" /></div>
   </section>;
 }

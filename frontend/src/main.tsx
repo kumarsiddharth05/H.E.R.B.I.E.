@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/gantari/wght.css";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/newsreader";
 import { App } from "./App";
 import "./theme.css";
 
