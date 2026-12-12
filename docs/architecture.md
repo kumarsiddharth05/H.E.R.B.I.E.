@@ -179,3 +179,43 @@ benchmark shares the index-info request across all configurations.
   results and technical failures are distinct states. A nearest-neighbor
   result does not establish relevance, corpus support or factual
   confidence. The search CLI does not generate answers.
+
+## Module 5 cloud generation
+
+`LLMProvider` accepts system, user and assistant messages, an explicit
+model, temperature, output-token budget, timeout and an optional object
+schema. Groq, Gemini, OpenRouter and NVIDIA NIM adapters serialize their
+documented REST payloads and normalize completions, usage and errors. Cloud model
+inference uses fixed official HTTPS endpoints. HTTP redirects are disabled
+by the CLI and evaluation runner. Gemini request keys travel in headers.
+This generation interface has no tools and does not read the retrieval
+corpus or persist conversation state.
+
+- Configuration binds an explicit model to each provider and requires
+  an account/model free-access confirmation for CLI or evaluation calls.
+  It does not inspect billing. A key alone does not authorize inference.
+  Ordered fallback is opt-in, with a separately configured model and
+  free-access confirmation for each target. OpenRouter sends a single
+  free model, forbids upstream fallback, caps prices at zero, and records
+  the serving provider when the response supplies it.
+- Transient timeouts, transport errors, rate limits and 5xx responses
+  may be retried a bounded number of times. The adapters honor
+  `Retry-After` and use Groq quota-reset headers or Gemini `RetryInfo`
+  when the primary header is absent. Delays above the budget end attempts
+  on that target. Explicitly configured fallback can also handle an
+  unavailable model or an unreadable response. Authentication failures,
+  malformed requests, safety refusals, output limits and failed local
+  validation return terminal errors.
+- Response schema v1 records every attempted or skipped target with its
+  configured model, provider-reported model when available, latency,
+  normalized error and next action. Cumulative usage adds only provider-
+  reported token counts. Incomplete totals are marked explicitly because
+  retries after a timeout may have consumed quota without returning usage.
+- Native JSON mode sends the same schema that the local validator checks.
+  Prompt JSON sends schema instructions and uses JSON syntax support
+  without native schema enforcement. Both modes use a local Draft 2020-12
+  object validator and block external schema references. Unknown or
+  incomplete output never becomes a successful structured response.
+
+See [provider feasibility](llm_providers.md) for published capabilities
+and the separate live verification status.

@@ -8,7 +8,13 @@ version = "0.1.0"
 description = "H.E.R.B.I.E. knowledge acquisition, ingestion, and cloud indexing"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.27,<1", "python-dotenv>=1,<2", "upstash-vector>=0.8.1,<0.9"]
+dependencies = [
+    "httpx>=0.27,<1",
+    "jsonschema>=4.23,<5",
+    "python-dotenv>=1,<2",
+    "referencing>=0.35,<1",
+    "upstash-vector>=0.8.1,<0.9",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<10", "ruff>=0.14,<1"]
@@ -19,6 +25,7 @@ herbie-acquire = "herbie.cli:main"
 herbie-ingest = "herbie.ingest_cli:main"
 herbie-index = "herbie.index_cli:main"
 herbie-search = "herbie.search_cli:main"
+herbie-llm = "herbie.llm_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

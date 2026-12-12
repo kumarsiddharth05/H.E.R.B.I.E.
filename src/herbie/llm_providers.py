@@ -1,0 +1,368 @@
+"""Documented REST adapters for remote cloud generation."""
+
+import math
+import re
+from dataclasses import asdict
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+
+import httpx
+
+from herbie.llm import GenerationRequest, LLMError, ProviderResponse, Usage, messages_with_schema
+
+NIM_LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
+NIM_SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+OPENROUTER_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b:free"
+
+
+def excluded_model(model: str) -> bool:
+    family = model.rsplit("/", 1)[-1].split(":", 1)[0].lower()
+    return family.startswith("gpt-oss-") and not re.fullmatch(
+        r"gpt-oss-120b(?:-\d{8}|-\d{4}-\d{2}-\d{2})?", family
+    )
+
+
+def dictionary(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def string(value) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def token_count(value) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def as_usage(prompt, completion, total) -> Usage | None:
+    values = [token_count(value) for value in (prompt, completion, total)]
+    return Usage(*values) if any(value is not None for value in values) else None
+
+
+def seconds(value: str | None) -> float | None:
+    if not value or len(value) > 80:
+        return None
+    if re.fullmatch(r"\d+(?:\.\d+)?", value):
+        return float(value)
+    try:
+        return max(0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def duration(value) -> float | None:
+    if not isinstance(value, str) or len(value) > 80:
+        return None
+    match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", value)
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes, secs = (float(item or "0") for item in match.groups())
+    delay = 3600 * hours + 60 * minutes + secs
+    return delay if math.isfinite(delay) else None
+
+
+def post(client: httpx.Client, url: str, headers: dict, body: dict, timeout: float):
+    try:
+        response = client.post(url, headers=headers, json=body, timeout=timeout)
+    except httpx.TimeoutException:
+        raise LLMError("timeout", "The cloud provider request timed out") from None
+    except httpx.TransportError:
+        raise LLMError("connection", "The cloud provider connection failed") from None
+    try:
+        payload = response.json()
+    except (ValueError, RecursionError):
+        payload = None
+    if response.is_success and not isinstance(payload, dict):
+        raise LLMError("invalid_response", "The cloud provider returned an unreadable response")
+    return response, dictionary(payload)
+
+
+def error_for_status(
+    response: httpx.Response,
+    *,
+    usage: Usage | None,
+    retry_after: float | None,
+    key_invalid: bool = False,
+    embedded_status: int | None = None,
+    serving_provider: str | None = None,
+) -> None:
+    status = embedded_status if response.is_success and embedded_status else response.status_code
+    if response.is_success and embedded_status is None:
+        return
+    if key_invalid or status in (401, 403):
+        code, message = "authentication", "Cloud provider rejected the credentials or permissions"
+    elif status == 402:
+        code, message = "billing", "Cloud provider requires a funded or eligible account"
+    elif status == 429:
+        code, message = "rate_limit", "Cloud provider rate or quota limit reached"
+    elif status == 408:
+        code, message = "timeout", "Cloud provider reported a request timeout"
+    elif 500 <= status < 600:
+        code, message = "unavailable", "Cloud provider service is unavailable"
+    elif status == 404:
+        code, message = "model_unavailable", "The configured provider model is unavailable"
+    else:
+        code, message = "invalid_request", "Cloud provider rejected the request"
+    raise LLMError(
+        code,
+        message,
+        status=status,
+        retry_after=retry_after,
+        usage=usage,
+        serving_provider=serving_provider,
+    )
+
+
+def incomplete(
+    reason, usage: Usage | None, reported: str | None, serving_provider: str | None = None
+):
+    if reason in ("length", "MAX_TOKENS"):
+        code, message = "output_limit", "Generation stopped at the configured output token limit"
+    elif reason in (
+        "content_filter",
+        "SAFETY",
+        "RECITATION",
+        "BLOCKLIST",
+        "PROHIBITED_CONTENT",
+        "SPII",
+        "MODEL_ARMOR",
+        "REFUSAL",
+    ):
+        code, message = "blocked", "Cloud provider blocked or refused generation"
+    else:
+        code, message = "invalid_response", "Cloud provider did not return a complete text response"
+    raise LLMError(
+        code, message, usage=usage, reported_model=reported, serving_provider=serving_provider
+    )
+
+
+def chat_body(model: str, request: GenerationRequest, token_field: str) -> dict:
+    if excluded_model(model):
+        raise LLMError("invalid_request", "Only the 120B GPT-OSS variant is in scope", sent=False)
+    body = {
+        "model": model,
+        "messages": [asdict(message) for message in messages_with_schema(request)],
+        "temperature": request.temperature,
+        "stream": False,
+        token_field: request.max_output_tokens,
+    }
+    if request.mode == "native":
+        body["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "herbie_response", "strict": True, "schema": request.schema},
+        }
+    return body
+
+
+def chat_response(
+    response: httpx.Response, payload: dict, *, wait: float | None, routed: bool = False
+) -> ProviderResponse:
+    raw = dictionary(payload.get("usage"))
+    usage = as_usage(
+        raw.get("prompt_tokens"), raw.get("completion_tokens"), raw.get("total_tokens")
+    )
+    reported = string(payload.get("model"))
+    served = string(payload.get("provider")) if routed else None
+    choices = payload.get("choices")
+    first = dictionary(choices[0]) if isinstance(choices, list) and choices else {}
+    failure = payload.get("error") or first.get("error") if routed else None
+    embedded = dictionary(failure).get("code")
+    if (
+        routed
+        and response.is_success
+        and failure
+        and (type(embedded) is not int or not 400 <= embedded < 600)
+    ):
+        raise LLMError(
+            "invalid_response",
+            "The routed provider returned an unrecognized error",
+            usage=usage,
+            reported_model=reported,
+            serving_provider=served,
+        )
+    error_for_status(
+        response,
+        usage=usage,
+        retry_after=wait,
+        embedded_status=embedded if failure else None,
+        serving_provider=served,
+    )
+    message = dictionary(first.get("message"))
+    reason = first.get("finish_reason")
+    content = string(message.get("content"))
+    if message.get("refusal"):
+        incomplete("REFUSAL", usage, reported, served)
+    if reason != "stop" or not content:
+        incomplete(reason, usage, reported, served)
+    return ProviderResponse(content, reported, usage, served)
+
+
+class GroqProvider:
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._key = key
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if model.lower().startswith("groq/compound"):
+            raise LLMError(
+                "invalid_request",
+                "Select a text-only Groq model without built-in tools",
+                sent=False,
+            )
+        body = chat_body(model, request, "max_completion_tokens")
+        if request.mode == "prompt":
+            body["response_format"] = {"type": "json_object"}
+        response, payload = post(
+            self.client,
+            "https://api.groq.com/openai/v1/chat/completions",
+            {"Authorization": f"Bearer {self._key}"},
+            body,
+            request.timeout,
+        )
+        wait = seconds(response.headers.get("Retry-After"))
+        if wait is None and response.status_code == 429:
+            resets = [
+                duration(response.headers.get(f"x-ratelimit-reset-{kind}"))
+                for kind in ("tokens", "requests")
+                if response.headers.get(f"x-ratelimit-remaining-{kind}") == "0"
+            ]
+            wait = max((delay for delay in resets if delay is not None), default=None)
+        return chat_response(response, payload, wait=wait)
+
+
+class OpenRouterProvider:
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._key = key
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+:free", model, re.ASCII):
+            raise LLMError("invalid_request", "Use an explicit OpenRouter :free model", sent=False)
+        if model == OPENROUTER_ULTRA and request.mode == "native":
+            raise LLMError(
+                "unsupported_feature",
+                "The selected Ultra free route supports prompt JSON only",
+                sent=False,
+            )
+        body = chat_body(model, request, "max_tokens")
+        body["provider"] = {
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "max_price": {"prompt": 0, "completion": 0, "request": 0},
+        }
+        response, payload = post(
+            self.client,
+            "https://openrouter.ai/api/v1/chat/completions",
+            {"Authorization": f"Bearer {self._key}"},
+            body,
+            request.timeout,
+        )
+        return chat_response(
+            response, payload, wait=seconds(response.headers.get("Retry-After")), routed=True
+        )
+
+
+class NvidiaNimProvider:
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._key = key
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if request.mode == "native" and model != NIM_SUPER:
+            raise LLMError(
+                "unsupported_feature",
+                "Hosted native schema support is verified in the catalog only "
+                "for NVIDIA Super VL. Use explicit prompt mode or another target.",
+                sent=False,
+            )
+        response, payload = post(
+            self.client,
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            {"Authorization": f"Bearer {self._key}"},
+            chat_body(model, request, "max_tokens"),
+            request.timeout,
+        )
+        return chat_response(response, payload, wait=seconds(response.headers.get("Retry-After")))
+
+
+class GeminiProvider:
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._key = key
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if not re.fullmatch(r"gemini-[A-Za-z0-9._-]+", model):
+            raise LLMError("invalid_request", "Use an explicit Gemini model ID", sent=False)
+        messages = messages_with_schema(request)
+        generation = {
+            "temperature": request.temperature,
+            "maxOutputTokens": request.max_output_tokens,
+        }
+        if request.mode != "text":
+            generation["responseMimeType"] = "application/json"
+        if request.mode == "native":
+            generation["responseJsonSchema"] = request.schema
+        body = {
+            "contents": [
+                {
+                    "role": "model" if message.role == "assistant" else "user",
+                    "parts": [{"text": message.content}],
+                }
+                for message in messages
+                if message.role != "system"
+            ],
+            "generationConfig": generation,
+        }
+        system = [{"text": message.content} for message in messages if message.role == "system"]
+        if system:
+            body["systemInstruction"] = {"parts": system}
+        response, payload = post(
+            self.client,
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            {"x-goog-api-key": self._key},
+            body,
+            request.timeout,
+        )
+        raw = dictionary(payload.get("usageMetadata"))
+        completion = token_count(raw.get("candidatesTokenCount"))
+        thoughts = token_count(raw.get("thoughtsTokenCount"))
+        if thoughts is not None:
+            completion = (completion or 0) + thoughts
+        usage = as_usage(raw.get("promptTokenCount"), completion, raw.get("totalTokenCount"))
+        details = dictionary(payload.get("error")).get("details")
+        details = [dictionary(item) for item in details] if isinstance(details, list) else []
+        wait = seconds(response.headers.get("Retry-After"))
+        if wait is None and response.status_code == 429:
+            wait = max(
+                (
+                    value
+                    for item in details
+                    if item.get("@type") == "type.googleapis.com/google.rpc.RetryInfo"
+                    and (value := duration(item.get("retryDelay"))) is not None
+                ),
+                default=None,
+            )
+        invalid = any(
+            item.get("reason") in ("API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED") for item in details
+        )
+        error_for_status(response, usage=usage, retry_after=wait, key_invalid=invalid)
+        reported = string(payload.get("modelVersion"))
+        candidates = payload.get("candidates")
+        first = dictionary(candidates[0]) if isinstance(candidates, list) and candidates else {}
+        parts = dictionary(first.get("content")).get("parts")
+        content = (
+            "".join(
+                text
+                for item in parts
+                if not (part := dictionary(item)).get("thought")
+                and isinstance(text := part.get("text"), str)
+            )
+            if isinstance(parts, list)
+            else ""
+        )
+        if dictionary(payload.get("promptFeedback")).get("blockReason"):
+            incomplete("SAFETY", usage, reported)
+        reason = first.get("finishReason")
+        if reason != "STOP" or not content.strip():
+            incomplete(reason, usage, reported)
+        return ProviderResponse(content, reported, usage)

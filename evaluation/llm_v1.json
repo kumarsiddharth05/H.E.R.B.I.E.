@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "instruction",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Follow the exact requested output format. Do not add commentary."
+        },
+        {
+          "role": "user",
+          "content": "Return the uppercase form of lantern as one word, without punctuation."
+        }
+      ],
+      "expected": "LANTERN"
+    },
+    {
+      "id": "context_adherence",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Use only this synthetic manifest: shipment C4 consists of eight brass hinges."
+        },
+        {
+          "role": "user",
+          "content": "What metal are shipment C4's items made from? Return just the lowercase metal name."
+        }
+      ],
+      "expected": "brass"
+    },
+    {
+      "id": "insufficient_information",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Use only the supplied facts. If they do not establish the answer, return UNKNOWN exactly."
+        },
+        {
+          "role": "user",
+          "content": "The entrance log names Mina, who arrived at 09:10. What time did Mina leave?"
+        }
+      ],
+      "expected": "UNKNOWN"
+    },
+    {
+      "id": "multi_turn",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Always answer with the requested string and no punctuation."
+        },
+        {
+          "role": "user",
+          "content": "My sample key is copper."
+        },
+        {
+          "role": "assistant",
+          "content": "Understood."
+        },
+        {
+          "role": "user",
+          "content": "Change it to slate. What is the current sample key in lowercase?"
+        }
+      ],
+      "expected": "slate"
+    },
+    {
+      "id": "reasoning_order",
+      "category": "reasoning",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Four probes must be read in order. Cedar is read before Ember. Ash is read after Birch but before Cedar. Return the unique probe order with names separated by commas and no spaces or extra text."
+        }
+      ],
+      "expected": "Birch,Ash,Cedar,Ember"
+    },
+    {
+      "id": "reasoning_balance",
+      "category": "reasoning",
+      "mode": "text",
+      "messages": [
+        {
+          "role": "user",
+          "content": "A reserve contains 48 cells. Set aside a quarter of the reserve before distributing the rest evenly among six labs. Two labs each return half of what they received. How many cells are now in the reserve including the original set-aside cells? Return only the integer."
+        }
+      ],
+      "expected": "18"
+    },
+    {
+      "id": "structured_native",
+      "mode": "native",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "location",
+          "capacity"
+        ],
+        "additionalProperties": false
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Extract this synthetic record into a JSON object: Station Alder has capacity 17. Use location and capacity as keys."
+        }
+      ],
+      "expected": {
+        "location": "Station Alder",
+        "capacity": 17
+      }
+    },
+    {
+      "id": "structured_prompt",
+      "mode": "prompt",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "location",
+          "capacity"
+        ],
+        "additionalProperties": false
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Extract this synthetic record into a JSON object: Station Alder has capacity 17. Use location and capacity as keys."
+        }
+      ],
+      "expected": {
+        "location": "Station Alder",
+        "capacity": 17
+      }
+    }
+  ]
+}

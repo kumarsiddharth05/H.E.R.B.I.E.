@@ -132,6 +132,42 @@ The benchmark uses the saved 36-chunk corpus and requests all four retrieval
 configurations. See [benchmark results](docs/retrieval_benchmark.md) for
 scope and limitations.
 
+## Generate with a cloud LLM
+
+The `herbie-llm` CLI supports Groq, Gemini, OpenRouter and hosted NVIDIA NIM.
+In the ignored project-root `.env` or process environment, set the
+provider's key and model from
+[the environment template](.env.example). Set
+`HERBIE_LLM_FREE_TARGETS` to the exact `provider:model` pairs you have
+confirmed are covered by accounts with free API access. Unconfirmed
+targets are rejected before any generation request. OpenRouter requires
+an explicit `:free` model ID and enforces a zero-price route.
+The default order is Groq GPT-OSS 120B, OpenRouter Nemotron 3.5 Super VL
+free, then Gemini 3.8 Flash. Set `HERBIE_LLM_PROVIDER` or pass `--provider`
+to override the primary. An explicit
+`--model` overrides only the primary model. Use
+`HERBIE_LLM_PROVIDER_ORDER` and opt in with `--fallback` or
+`HERBIE_LLM_FALLBACK=true` to enable ordered fallback when overriding the
+default selection. `--no-fallback` disables fallback. Eligible technical
+failures and provider changes are recorded in the response.
+
+```powershell
+.venv/Scripts/herbie-llm.exe --provider groq --model openai/gpt-oss-120b --json "Return the word LANTERN."
+.venv/Scripts/herbie-llm.exe --provider gemini --model gemini-3.8-flash --schema path/to/schema.json --structured native --json "Extract the requested fields."
+.venv/Scripts/python.exe evaluation/run_llm.py --smoke
+.venv/Scripts/python.exe evaluation/run_llm.py --output data/llm-evaluation-v1.json
+```
+
+With `--schema`, supply a JSON Schema whose root type is object.
+`--structured prompt` adds schema instructions and requests JSON syntax.
+Native mode sends the schema to the provider. Both require local
+validation. Use a JSON `--messages` file for caller-supplied turns with
+`role` and `content`. Optional leading system messages are followed by
+alternating user and assistant turns ending with a user message. Each
+request is stateless. `--json` includes status, attempts, model,
+latency, token usage with a completeness flag, and validation errors.
+See [provider feasibility and evaluation](docs/llm_providers.md).
+
 ## Repository structure
 
 ```text

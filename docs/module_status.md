@@ -176,4 +176,50 @@ preserved.
 
 Module 3's indexing behavior and corpus identifiers remain compatible
 with the accepted checkpoint. No retrieval operation writes to the
-index or corpus. Module 5 has not begun.
+index or corpus.
+
+## Module 5 — completed
+
+Added the standalone `herbie-llm` CLI and provider-independent text
+generation with Groq, Google Gemini, OpenRouter and hosted NVIDIA NIM
+REST adapters. The versioned envelope
+includes model identity, attempt history, schema validation, normalized
+errors, local latency and cumulative reported usage. Retry and fallback
+remain bounded and visible. The CLI requires an explicit model and
+free-access confirmation for each configured target.
+
+On December 12, 2026, the complete local regression suite passed 114
+tests with two opt-in live retrieval tests skipped. Ruff lint, Ruff
+format checking and `git diff --check` passed. Earlier installed-package
+checks verified CLI help and that an unconfigured request fails closed.
+
+OpenRouter smoke and bounded evaluation runs completed on two verified
+NVIDIA free routes. The authenticated quota counter reconciled all 17
+requests with zero billed daily usage. Both models passed all seven
+common cases, including reasoning and prompt JSON. Super VL also passed
+native JSON Schema validation. Ultra's native case was not sent.
+
+Gemini's API key and model were verified separately. The operator
+confirmed free-tier quota in AI Studio. The initial smoke request
+timed out. The evaluation with a longer timeout then completed eight
+cases and passed seven. Its prompt JSON passed schema validation and
+failed the exact-value check. A single diagnostic with the same case
+returned the expected values. The original benchmark score is preserved.
+
+Groq completed its smoke and all eight cases on the Free plan. Both
+hosted NVIDIA models passed smoke and completed their assigned suites.
+Direct Super VL passed all seven common cases and reached the output
+limit on native JSON. Lightning passed five of seven common cases.
+The session used the authorized 9 Groq, 17 NVIDIA and 1 Gemini calls.
+NVIDIA's account-specific quota remains unpublished in this account's
+catalog and response headers. Gemini and OpenRouter baseline artifacts
+retain their checksums.
+
+The accepted default is Groq GPT-OSS 120B, with OpenRouter Super VL free
+and then Gemini Flash for eligible technical failures. Exact free-route
+confirmation is still required. The checkpoint verification passed 115
+offline tests, with two opt-in live retrieval tests skipped. Ruff lint,
+formatting and `git diff --check` passed. Hosted CI has not run.
+[Provider evaluation](llm_providers.md)
+
+Module 4 retrieval and its benchmark were preserved. Module 6 has not begun.

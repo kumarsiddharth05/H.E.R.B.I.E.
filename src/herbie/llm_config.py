@@ -1,0 +1,86 @@
+"""Select configurable cloud targets with a free-access gate."""
+
+import os
+import re
+from collections.abc import Mapping
+
+import httpx
+from dotenv import dotenv_values
+
+from herbie.llm import Target
+from herbie.llm_providers import (
+    GeminiProvider,
+    GroqProvider,
+    NvidiaNimProvider,
+    OpenRouterProvider,
+    excluded_model,
+)
+
+ADAPTERS = {
+    "groq": (GroqProvider, "GROQ_API_KEY"),
+    "gemini": (GeminiProvider, "GEMINI_API_KEY"),
+    "openrouter": (OpenRouterProvider, "OPENROUTER_API_KEY"),
+    "nvidia": (NvidiaNimProvider, "NVIDIA_API_KEY"),
+}
+DEFAULT_MODELS = {
+    "groq": "openai/gpt-oss-120b",
+    "openrouter": "nvidia/nemotron-3.5-super-vl:free",
+    "gemini": "gemini-3.8-flash",
+}
+
+
+def environment() -> dict[str, str]:
+    values = dotenv_values(".env", interpolate=False)
+    return {**{key: value for key, value in values.items() if value is not None}, **os.environ}
+
+
+def configured_targets(
+    client: httpx.Client,
+    env: Mapping[str, str],
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    fallback: bool | None = None,
+) -> tuple[Target, ...]:
+    order = [
+        name.strip() for name in env.get("HERBIE_LLM_PROVIDER_ORDER", "").split(",") if name.strip()
+    ]
+    selected = provider or env.get("HERBIE_LLM_PROVIDER", "").strip()
+    use_defaults = not selected and not order and model is None
+    order = order or list(DEFAULT_MODELS)
+    primary = selected or order[0]
+    if fallback is None:
+        setting = env.get("HERBIE_LLM_FALLBACK")
+        fallback = use_defaults if setting is None else setting.strip().lower() in ("1", "true")
+    destination = list(dict.fromkeys([primary, *(order if fallback else [])]))
+    free = {entry.strip() for entry in env.get("HERBIE_LLM_FREE_TARGETS", "").split(",")}
+    targets = []
+    for name in destination:
+        if name not in ADAPTERS:
+            raise ValueError("unsupported provider in LLM selection or priority list")
+        adapter, key_name = ADAPTERS[name]
+        selection = (
+            model
+            if name == primary and model is not None
+            else env.get(f"HERBIE_{name.upper()}_MODEL", DEFAULT_MODELS.get(name, ""))
+        ).strip()
+        key = env.get(key_name, "").strip()
+        issue = None
+        if not selection:
+            issue = f"Set HERBIE_{name.upper()}_MODEL to an explicit model ID"
+        elif not re.fullmatch(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?(?::free)?", selection):
+            issue = "Configured model identifier has an invalid form"
+        elif excluded_model(selection):
+            issue = "Only the 120B GPT-OSS variant is in scope"
+        elif name == "openrouter" and not selection.endswith(":free"):
+            issue = "OpenRouter requires an explicit :free model ID"
+        elif not key:
+            issue = f"{key_name} is not configured"
+        elif not key.isascii() or not key.isprintable() or any(char.isspace() for char in key):
+            issue = f"{key_name} is invalid"
+        elif f"{name}:{selection}" not in free:
+            issue = "Provider and model are not confirmed free in HERBIE_LLM_FREE_TARGETS"
+        targets.append(
+            Target(name, selection or None, adapter(client, key) if not issue else None, issue)
+        )
+    return tuple(targets)
