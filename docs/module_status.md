@@ -225,7 +225,7 @@ formatting and `git diff --check` passed. Hosted CI has not run.
 Module 4 retrieval and its benchmark were preserved. Module 5 is frozen
 at `042c394`.
 
-## Module 6 — provisionally accepted, verification incomplete
+## Module 6 — accepted for continued development
 
 Added `herbie-ask` with bounded evidence assembly, request-scoped
 references, native structured generation, a single optional repair,
@@ -245,7 +245,6 @@ The local suite passed 137 tests with two opt-in live retrieval tests
 skipped. Ruff lint, Ruff formatting and `git diff --check` passed. An
 offline package rebuild verified the installed CLI and its structured
 retrieval failure with zero remote calls. Hosted CI has not run.
-Module 7 has not begun.
 
 ### Targeted hardening · awaiting review
 
@@ -269,7 +268,7 @@ quota window. Offline verification passed 149 tests with two opt-in live
 retrieval skips. Ruff lint, formatting and `git diff --check` passed.
 Module 6 remains open for review. [Evaluation report](rag_evaluation.md)
 
-### Provisionally accepted · live verification paused
+### Groq freeze review
 
 The freeze review preserved both full pilot artifacts and all labels.
 Current validators accepted the 36 non-failure results in the revised
@@ -281,9 +280,9 @@ and inferences. A local credential scan found zero exact matches in
 Git-visible files, the index, or the saved RAG reports.
 
 The operator confirmed the Free-plan dashboard showed approximately
-200,000 daily tokens consumed and that no reset was verified. Module 6
-is paused with two live checks pending, the remaining hypothetical
-holdout case and the complete post-fix benchmark. [Freeze verification](rag_evaluation.md#freeze-verification--december-12-2026)
+200,000 daily tokens consumed and that no reset was verified at the
+time of the review. The hypothetical holdout and complete post-fix
+benchmark now belong to Module 11. [Freeze verification](rag_evaluation.md#freeze-verification--december-12-2026)
 
 ### OpenRouter Super VL · reviewed through 32 of 37 cases
 
@@ -293,12 +292,15 @@ hypothetical holdout exhausted their completion budgets and failed closed.
 The partial pilot achieved 25/27 factual correctness, 29/29 citation
 validity and semantic support, 10/13 continuity, and 1/4 expected
 abstentions. OpenRouter's daily counter reached its free limit with zero
-reported spend. The last five pilot cases remain pending a verified
-quota window. Groq remains the configured default and its benchmark
-artifacts are preserved separately. Module 6 remains open for review.
+reported spend. The last five Super VL cases remain unevaluated. Groq
+remains the configured default and its benchmark artifacts are preserved
+separately.
 [OpenRouter evaluation](rag_openrouter_evaluation.md)
 
 ### Provisional checkpoint and open verification
+
+Module 6 was provisionally checkpointed at `d8e22b1`. Its offline and
+recorded live evidence is sufficient for continued development.
 
 Groq GPT-OSS 120B remains the primary RAG model. Super VL is unsuitable
 for automatic production RAG fallback pending qualification. Its free
@@ -311,7 +313,50 @@ adapters remain available.
 The checkpoint preserves the original and revised Groq pilot reviews,
 the partial Super VL review, holdout labels and scores. Raw benchmark
 artifacts remain in ignored `data/` and are checksum-bound to the
-corresponding reviews. Full verification remains open. A fresh 37-case
-Groq run after the final citation fix and the pending Groq hypothetical
-holdout need verified free quota. Super VL's incomplete 32-case record
-is retained as-is. No further Super VL optimization is scheduled.
+corresponding reviews. The outstanding end-to-end checks have moved to
+[Module 11 acceptance](#module-11--final-integration-acceptance). Super
+VL's incomplete 32-case record is retained as-is.
+
+## Module 7 — accepted for continued development
+
+`herbie-chat` creates, reads, continues and deletes conversations in a
+separate SQLite store. Conversation and message UUIDs identify the
+transcript and each turn. A revision check prevents a stale response
+from being inserted after a concurrent write. User and assistant message
+persistence is atomic, and deletion cascades within the selected session.
+
+The resolver uses bounded user-question history for pronouns, aliases,
+short topic substitutions and continuity changes. Ambiguous references
+return a clarification. Assistant transcript text is excluded from
+prompt assembly and cannot become evidence. Answered turns reuse the
+Module 6 retrieval and claim validation contract with fresh passages.
+
+Offline verification passed 169 tests, with two opt-in live retrieval
+tests skipped. Ruff lint, formatting and `git diff --check` passed. The
+installed `herbie-chat` executable created a temporary conversation,
+recorded a local clarification, showed the transcript and deleted it.
+Conversational generation was tested with mocked inference. The live
+conversation checks have moved to
+[Module 11 acceptance](#module-11--final-integration-acceptance).
+
+## Module 11 — final integration acceptance
+
+The live checks below qualify the integrated assistant after the
+independently testable modules. Use the approved free cloud routes,
+verify quota before generation, and preserve model-specific artifacts.
+Earlier benchmark results remain the baseline. Repeat a validated
+component benchmark only when a material change makes it relevant.
+
+- **Grounded RAG.** Run the outstanding end-to-end post-fix Groq pilot
+  and complete its hypothetical holdout. Preserve the frozen labels,
+  citation and semantic review definitions, and pilot acceptance
+  thresholds. The separate incomplete Super VL results remain on file.
+- **Conversation.** Evaluate multi-turn pronouns, ambiguous entities,
+  continuity switches and conversation isolation using fresh retrieved
+  evidence. Verify that earlier assistant messages cannot support a
+  new claim. Record observed failures and request consumption separately
+  from deterministic regression results.
+- **Agentic orchestration.** Evaluate the integrated flow within its
+  approved action and resource bounds. Verify provenance, handling of
+  ambiguous and unsupported requests, timeouts and provider failures.
+  Record the live outcome separately from mocked orchestration tests.

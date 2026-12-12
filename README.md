@@ -198,6 +198,32 @@ database is `data/knowledge.sqlite`. The pilot snapshot uses a separate
 database shown above. Citation integrity checks and pilot semantic review
 are described in the [grounded evaluation](docs/rag_evaluation.md).
 
+## Continue a conversation
+
+`herbie-chat` keeps a local SQLite transcript. Create a conversation, keep
+its ID, then use that ID when asking follow-up questions or reading the
+transcript. The chat CLI uses the same RAG defaults and fresh corpus
+evidence for each answered turn.
+
+```powershell
+$conversationId = .venv/Scripts/herbie-chat.exe new
+.venv/Scripts/herbie-chat.exe ask $conversationId "Who plays Thor in the MCU?"
+.venv/Scripts/herbie-chat.exe ask $conversationId "What was his first appearance?" --json
+.venv/Scripts/herbie-chat.exe show $conversationId --limit 20
+.venv/Scripts/herbie-chat.exe delete $conversationId
+```
+
+The conversation database defaults to `data/conversations.sqlite`.
+Use `--memory-db` before the subcommand to select another SQLite store.
+Use `ask --knowledge-db` to select the indexed knowledge database. For
+example, the pilot knowledge snapshot is `data/module2-smoke.sqlite`.
+`--history-turns` and `--history-bytes` bound the user-question context
+used for resolution. They default to eight turns and 4,096 serialized
+UTF-8 bytes. `--continuity` supplies a scope for the current turn.
+Ambiguous follow-ups return a clarification. Saved assistant answers
+are available through `show` and are excluded from new evidence and prompts.
+Deletion removes the selected conversation and all its stored messages.
+
 ## Repository structure
 
 ```text

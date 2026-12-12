@@ -274,3 +274,47 @@ during generation or repair.
   records its own quota pacing so it can report latency separately.
 
 See [pilot labels, review and results](rag_evaluation.md).
+
+## Module 7 conversational memory
+
+`herbie-chat` uses a dedicated versioned SQLite database with its own
+application ID. The knowledge store and vector index remain read-only
+during a chat turn. `new` generates a UUID for the conversation. Each
+turn has independently generated user and assistant message UUIDs,
+stable positions and a UTC timestamp. `show` retrieves the tail of one
+transcript. `delete` removes the conversation and its messages with a
+foreign-key cascade. The CLI stores the user question, effective query
+and scope, assistant text and status.
+
+- Before retrieval, a read transaction captures the conversation revision
+  and a budgeted suffix of user questions. Whole user contexts are
+  counted as the serialized UTF-8 bytes of their effective query and
+  scope. Resolution uses the newest available user turn. When the newest
+  turn exceeds the budget, the resolver does not reach past it to an
+  older subject. Transcript reads have a separate result-count bound.
+- Registry aliases and a uniquely identified earlier subject can resolve
+  pronouns. Short topic substitutions and continuity-only follow-ups
+  reuse the earlier user question when its intent can be recovered.
+  Explicit scope on the new turn takes priority over remembered scope.
+  An independent topic starts with its own scope. A mixed earlier scope
+  or ambiguous antecedent can yield a clarification without retrieval
+  or generation. Resolution is deterministic and restricted to supported
+  forms of follow-up. The recorded resolution exposes the effective query,
+  scope and earlier user-message ID when used.
+- RAG receives the effective current question and continuity filter
+  through the existing entry point. It still retrieves and validates
+  new passage evidence with the Module 6 schema and citation checks.
+  The conversation transcript and previous assistant answers never enter
+  generation as messages or evidence. The chat envelope adds conversation
+  and message IDs around the same `RagResult` structure.
+- Network work happens outside the memory transaction. One write
+  transaction rechecks the conversation revision and inserts both
+  messages. A concurrent write or deletion invalidates a stale snapshot.
+  The caller can repeat the turn against the latest state. Successfully
+  handled retrieval and inference failures remain visible in the transcript.
+  A raised exception before persistence leaves the transcript unchanged.
+
+The chat CLI carries Module 6's provisional provider policy. Groq is the
+default. Super VL is excluded from RAG fallback pending qualification,
+and Gemini is excluded while its RAG behavior is unverified. The Module 5
+adapters and explicit provider selection remain available.

@@ -290,10 +290,10 @@ matches and verified that Git ignores `.env` and the raw run artifacts.
 
 The dashboard confirmed roughly 200,000 daily tokens consumed on the
 Free plan. Known recorded usage was 198,570 tokens and no reset was
-confirmed. Live inference is paused. The last holdout case and a complete
-post-fix pilot remain pending verified capacity. Keep the saved four-case
-holdout and its review intact by resuming a copy. Use a fresh output path
-for the complete post-fix run.
+confirmed at the time of review. The last holdout case and complete
+post-fix pilot are [Module 11 acceptance checks](module_status.md#module-11--final-integration-acceptance).
+Keep the saved four-case holdout and its review intact by resuming a
+copy. Use a fresh output path for the complete post-fix run.
 
 ## Reproduction
 

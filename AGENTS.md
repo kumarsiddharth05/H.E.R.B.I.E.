@@ -18,6 +18,8 @@ decisions, implementation status, and actual verification results in `docs/`.
    schema validation, usage accounting, and explicit fallback.
 6. Assemble bounded retrieved evidence, generate grounded claims, and
    validate citations deterministically. Evaluate semantic support separately.
+7. Persist conversations in a separate SQLite store. Use bounded, user-authored
+   context to resolve follow-ups. Retrieve fresh evidence on each answered turn.
    Further modules require authorization and approved scope.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
@@ -41,12 +43,18 @@ and model names configurable behind a provider-independent boundary.
   distinct and record uncertainty where the evidence is incomplete.
 - Never fabricate knowledge, citations or successful tests. Distinguish technical
   failures from insufficient evidence and unavailable source content.
+- Keep conversation histories scoped to their conversation IDs. Previous assistant
+  messages are transcript data and cannot support new factual claims.
 
 ## Verification and acceptance
 
 Use deterministic Pytest tests with mocked HTTP and local fixtures. Run Ruff
 linting and formatting checks. Execute live probes separately and record actual
-results, including blockers. CI runs only offline checks. Verify clean
+results, including blockers. Module 11 owns the outstanding live RAG,
+conversation, and agentic integration acceptance checks. Provider quota
+does not block independently testable development. Reuse preserved
+benchmark results unless a material change creates a regression risk.
+CI runs only offline checks. Verify clean
 installation, document acquisition with licensing and provenance, durable local
 output, and tests before closing acquisition work. Module 2 accepts validated
 source snapshots, requires evidence for identity and continuity labels,
