@@ -26,6 +26,7 @@ herbie-ingest = "herbie.ingest_cli:main"
 herbie-index = "herbie.index_cli:main"
 herbie-search = "herbie.search_cli:main"
 herbie-llm = "herbie.llm_cli:main"
+herbie-ask = "herbie.ask_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

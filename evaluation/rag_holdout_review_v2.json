@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "run_sha256": "ecf168e75b9f98195813956ae2922a0782e5a6cc7291070e0d9f17281acb9ba7",
+  "cases": {
+    "holdout-related-but-absent": {"correct": true, "claim_support": []},
+    "holdout-company-partial": {"correct": true, "claim_support": [true], "note": "Names Stark Industries and marks the founding date unanswered."},
+    "holdout-family-partial": {"correct": true, "claim_support": [true], "note": "Names Odin and marks the requested age unanswered."},
+    "holdout-citation-marker": {"correct": false, "claim_support": [], "note": "The compact context omitted the labeled bite passage. The draft gave an inconsistent partial state, so the application failed closed without emitting claims or citations."}
+  }
+}

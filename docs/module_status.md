@@ -222,4 +222,96 @@ offline tests, with two opt-in live retrieval tests skipped. Ruff lint,
 formatting and `git diff --check` passed. Hosted CI has not run.
 [Provider evaluation](llm_providers.md)
 
-Module 4 retrieval and its benchmark were preserved. Module 6 has not begun.
+Module 4 retrieval and its benchmark were preserved. Module 5 is frozen
+at `042c394`.
+
+## Module 6 — provisionally accepted, verification incomplete
+
+Added `herbie-ask` with bounded evidence assembly, request-scoped
+references, native structured generation, a single optional repair,
+trusted citation reconstruction, and explicit abstention and failure
+states. Frozen retrieval and provider interfaces remain in use. No
+conversation state or agentic retrieval was added.
+
+The live 37-case pilot achieved 26/29 factual correctness, 34/34 citation
+validity, 28/29 semantic support, 13/13 continuity accuracy, and 7/7
+appropriate abstentions. One of 29 factual claims was unsupported.
+Factual correctness fell short of the 90% target. Two requests hit the
+output limit and failed closed. A separate higher-budget hypothetical
+diagnostic passed. The baseline and independent case review are preserved.
+[Grounded evaluation](rag_evaluation.md)
+
+The local suite passed 137 tests with two opt-in live retrieval tests
+skipped. Ruff lint, Ruff formatting and `git diff --check` passed. An
+offline package rebuild verified the installed CLI and its structured
+retrieval failure with zero remote calls. Hosted CI has not run.
+Module 7 has not begun.
+
+### Targeted hardening · awaiting review
+
+Factual claims now require verbatim support in the cited passage. Partial
+answers carry explicit unanswered components. The app abstains on
+standalone canon-revision requests when retained evidence lacks a revision
+signal. The default completion cap is 2,048 tokens. Truncated responses
+fail closed, and validation repair remains bounded.
+
+The full 37-question rerun achieved 27/29 factual correctness, 33/33
+citation validity, 32/32 supported factual claims, 13/13 continuity, and
+7/7 expected abstentions. Both original output-limit cases finished
+within the revised cap. The full run still failed closed on validation
+for the fabricated-citation case. The final targeted replay after removing
+the fabricated citation directive returned a supported answer. The
+original and revised full-run scores are preserved separately.
+
+Four of five holdout cases ran before the token reservation would no
+longer fit the known free daily allowance. The fifth awaits a verified
+quota window. Offline verification passed 149 tests with two opt-in live
+retrieval skips. Ruff lint, formatting and `git diff --check` passed.
+Module 6 remains open for review. [Evaluation report](rag_evaluation.md)
+
+### Provisionally accepted · live verification paused
+
+The freeze review preserved both full pilot artifacts and all labels.
+Current validators accepted the 36 non-failure results in the revised
+artifact and the saved targeted citation correction. The remaining
+revised result failed closed. The holdout's factual miss was traced to
+its compact evidence budget and ensuing validation rejection. The
+evaluation report reconciles factual correctness, abstentions, citations,
+and inferences. A local credential scan found zero exact matches in
+Git-visible files, the index, or the saved RAG reports.
+
+The operator confirmed the Free-plan dashboard showed approximately
+200,000 daily tokens consumed and that no reset was verified. Module 6
+is paused with two live checks pending, the remaining hypothetical
+holdout case and the complete post-fix benchmark. [Freeze verification](rag_evaluation.md#freeze-verification--december-12-2026)
+
+### OpenRouter Super VL · reviewed through 32 of 37 cases
+
+An explicit evaluation run used the free Super VL route with the frozen
+native Schema adapter and no fallback. Both attempts at the outstanding
+hypothetical holdout exhausted their completion budgets and failed closed.
+The partial pilot achieved 25/27 factual correctness, 29/29 citation
+validity and semantic support, 10/13 continuity, and 1/4 expected
+abstentions. OpenRouter's daily counter reached its free limit with zero
+reported spend. The last five pilot cases remain pending a verified
+quota window. Groq remains the configured default and its benchmark
+artifacts are preserved separately. Module 6 remains open for review.
+[OpenRouter evaluation](rag_openrouter_evaluation.md)
+
+### Provisional checkpoint and open verification
+
+Groq GPT-OSS 120B remains the primary RAG model. Super VL is unsuitable
+for automatic production RAG fallback pending qualification. Its free
+route missed continuity and abstention targets and exhausted the
+reasoning budget on both hypothetical holdout attempts. Gemini's RAG
+suitability remains unverified. The RAG CLI leaves Super VL and Gemini
+out of automatic fallback. Explicit evaluation and the Module 5 provider
+adapters remain available.
+
+The checkpoint preserves the original and revised Groq pilot reviews,
+the partial Super VL review, holdout labels and scores. Raw benchmark
+artifacts remain in ignored `data/` and are checksum-bound to the
+corresponding reviews. Full verification remains open. A fresh 37-case
+Groq run after the final citation fix and the pending Groq hypothetical
+holdout need verified free quota. Super VL's incomplete 32-case record
+is retained as-is. No further Super VL optimization is scheduled.

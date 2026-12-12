@@ -21,3 +21,4 @@ jobs:
       - run: herbie-index --help
       - run: herbie-search --help
       - run: herbie-llm --help
+      - run: herbie-ask --help

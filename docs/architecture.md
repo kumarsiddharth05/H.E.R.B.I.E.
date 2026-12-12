@@ -194,8 +194,9 @@ corpus or persist conversation state.
 - Configuration binds an explicit model to each provider and requires
   an account/model free-access confirmation for CLI or evaluation calls.
   It does not inspect billing. A key alone does not authorize inference.
-  Ordered fallback is opt-in, with a separately configured model and
-  free-access confirmation for each target. OpenRouter sends a single
+  The default chain is Groq GPT-OSS 120B, OpenRouter Super VL free, then
+  Gemini 3.8 Flash. Provider, model, order and fallback are configurable.
+  Each target needs its own free-access confirmation. OpenRouter sends a single
   free model, forbids upstream fallback, caps prices at zero, and records
   the serving provider when the response supplies it.
 - Transient timeouts, transport errors, rate limits and 5xx responses
@@ -219,3 +220,57 @@ corpus or persist conversation state.
 
 See [provider feasibility](llm_providers.md) for published capabilities
 and the separate live verification status.
+
+## Module 6 grounded answers
+
+`herbie-ask` reads the established SQLite registry and uses the read-only
+Module 4 retrieval flow. Retrieval failure or empty evidence ends the
+request before generation. The orchestration passes a bounded snapshot
+to the existing Module 5 native-schema generator. It makes no new search
+during generation or repair.
+
+- Assembly visits ranked evidence in order, removes duplicate IDs and
+  near-duplicates from the same source range, and retains complete
+  passages that fit. Citation IDs use a per-request random prefix. The
+  model receives IDs, retrieved passage text and limited scope hints.
+  Source URLs, revisions, original chunks, attribution and licenses
+  are kept in the application and restored from retrieval. The budget
+  counts UTF-8 bytes of the JSON evidence array, including escaping,
+  metadata labels and IDs. It overcounts ordinary English BPE usage
+  substantially and excludes the question, instructions, schema and chat
+  framing. It is a conservative evidence constraint with no claim of
+  exact provider token accounting. Output uses the provider token limit.
+- The fixed system instruction defines the authority boundary. Questions
+  and passages are JSON data in a separate message. Role-like text inside
+  an evidence string stays inside that string. The model has no tools.
+  A trailing citation directive with a fabricated reference is removed
+  from the generation question while the retrieval record retains it.
+  Validation denies citations outside the current request and the model
+  cannot provide source metadata. Valid references alone do not prevent
+  semantic prompt injection or prove that the cited passage entails a fact.
+- Native schema output contains atomic claim text, claim type, evidence
+  IDs, unanswered question components and an answer state. Each fact
+  must match a contiguous span in one cited passage. The application
+  constructs answer text from validated claims and fixed status text.
+  Unanswered components must be copied from the question and are displayed
+  separately. Claim-bearing statuses require citations, abstentions require
+  zero claims, and conflict output needs separate claims and references.
+  Explicit hypotheticals can include a labeled inference anchored to a
+  separate factual premise. For a standalone canon-revision question,
+  absence of a revision signal in all retained evidence triggers an
+  abstention. This is a conservative lexical check. Matching text can
+  still omit context or concern the wrong property. The
+  final envelope v1 adds resolved entities, continuity information,
+  sufficiency, provenance, trusted citations, attempts, accumulated usage,
+  stage timings and explicit failures.
+- Generation defaults to a 2,048-token cap. The provider may charge internal
+  reasoning against that same cap. An output-limit response fails closed.
+  Schema or citation validation can request one fresh draft using the
+  same evidence and a bounded repair instruction. Invalid draft text
+  is dropped and does not reach the repair prompt or returned traces.
+  Transport recovery continues to follow the frozen generation contract.
+  Production request counts include retrieval attempts, generation
+  attempts, repair, and fallback where used. The pilot additionally
+  records its own quota pacing so it can report latency separately.
+
+See [pilot labels, review and results](rag_evaluation.md).

@@ -15,8 +15,10 @@ decisions, implementation status, and actual verification results in `docs/`.
 4. Add read-only remote hybrid retrieval, deterministic entity resolution,
    continuity-aware filtering and a labeled retrieval benchmark.
 5. Add isolated cloud text generation with provider-independent requests,
-   schema validation, usage accounting, and explicit fallback. Further
-   modules require authorization and approved scope.
+   schema validation, usage accounting, and explicit fallback.
+6. Assemble bounded retrieved evidence, generate grounded claims, and
+   validate citations deterministically. Evaluate semantic support separately.
+   Further modules require authorization and approved scope.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
 TypeScript for the frontend, Upstash Vector as the primary vector store,

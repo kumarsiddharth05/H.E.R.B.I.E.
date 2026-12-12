@@ -168,6 +168,36 @@ request is stateless. `--json` includes status, attempts, model,
 latency, token usage with a completeness flag, and validation errors.
 See [provider feasibility and evaluation](docs/llm_providers.md).
 
+## Ask a grounded Marvel question
+
+Groq GPT-OSS 120B is the default RAG model. Super VL and Gemini remain
+available for explicit evaluation. Automatic RAG fallback excludes Super
+VL pending qualification and Gemini pending RAG verification. See the
+[provisional evaluation status](docs/module_status.md).
+
+`herbie-ask` uses the indexed SQLite corpus, hosted Upstash hybrid search,
+and the configured cloud LLM. It cites only passages actually supplied to
+the model and validates each factual answer span against its cited passage.
+Partial answers list the question components the evidence leaves open.
+The CLI can also return an abstention or a technical failure. The structured result includes identity
+and continuity resolution, claims, evidence, citations, stage latency,
+request counts and reported token usage.
+
+```powershell
+.venv/Scripts/herbie-ask.exe --db data/module2-smoke.sqlite "What issue introduced Doctor Doom?"
+.venv/Scripts/herbie-ask.exe --db data/module2-smoke.sqlite --continuity mcu --json "Who plays Thor in the MCU?"
+```
+
+Use `--context-tokens` and `--output-tokens` to set the evidence and
+generation budgets. The default completion cap is 2,048 tokens, including
+reasoning when counted by the provider. The evidence budget uses serialized UTF-8 bytes as
+a conservative proxy. `--repairs 0` disables the single validation repair.
+`--no-fallback` runs the selected provider alone. Use the same Upstash and
+free-access LLM settings as `herbie-search` and `herbie-llm`. The default
+database is `data/knowledge.sqlite`. The pilot snapshot uses a separate
+database shown above. Citation integrity checks and pilot semantic review
+are described in the [grounded evaluation](docs/rag_evaluation.md).
+
 ## Repository structure
 
 ```text
@@ -180,7 +210,7 @@ pyproject.toml                 Build, CLI, development dependencies and tools
 docs/architecture.md           Decisions, data flow and boundaries
 docs/module_status.md          Results, limitations and Module 2 recommendations
 docs/source_feasibility.md      Source policies, access evidence and decisions
-src/herbie/                    Acquisition, ingestion and indexing CLIs and adapters
+src/herbie/                    Acquisition, ingestion, indexing, retrieval and generation
 tests/                         Deterministic tests and synthetic fixtures
 data/                          Seed titles and ignored local output
 ```

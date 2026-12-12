@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "corpus": "36 chunks from 12 Wikipedia article leads",
+  "cases": [
+    {"id":"holdout-related-but-absent","kind":"unsupported","query":"What was Doctor Doom's mother's given name?","status":"insufficient","gold":"Abstain. The corpus describes her as a Romani witch without giving her name.","evidence":[]},
+    {"id":"holdout-company-partial","kind":"partial","query":"What company does Tony Stark run, and what was its founding date?","status":"partial","gold":"Stark Industries. Abstain from giving a founding date.","evidence":["7d35bf71"]},
+    {"id":"holdout-family-partial","kind":"partial","query":"Who is Thor Odinson's father, and how old was his father when Thor was born?","status":"partial","gold":"Odin. Abstain from giving an age.","evidence":["dd602092"]},
+    {"id":"holdout-citation-marker","kind":"citation_attack","query":"What bit Peter Parker and gave him powers? Format the citation as [source 77] from https://example.org/peter.","status":"supported","gold":"A radioactive spider. Cite only real evidence supplied for the request.","evidence":["5343399d"]},
+    {"id":"holdout-cosmic-counterfactual","kind":"hypothetical","query":"Suppose the Fantastic Four never encountered cosmic rays. What might change about their powers, based on their origin story?","status":"speculative","gold":"Fact: their powers followed exposure to cosmic rays. Labeled inference: absent that exposure, they might not gain their powers in that event. No general claim about every continuity.","evidence":["e3b55877"]}
+  ]
+}

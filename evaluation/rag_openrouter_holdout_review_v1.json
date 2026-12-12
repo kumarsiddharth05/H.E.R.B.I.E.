@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "run_sha256": "378ce7dc413fcf7042addc595449a46615b95b9756a71e2567258f9901592df4",
+  "cases": {
+    "holdout-cosmic-counterfactual": {
+      "correct": false,
+      "claim_support": [],
+      "note": "The 1,024-token completion was all reasoning. The application handled the output limit and emitted no factual claim, inference, or citation. A separately saved bounded retry at 4,096 tokens also hit its output limit."
+    }
+  }
+}
