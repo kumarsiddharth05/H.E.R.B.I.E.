@@ -71,9 +71,10 @@ tests do not measure model performance.
 | What can you do? | I can help you explore Marvel and tell you where my information comes from. | 1 |
 | What about Earth-999999? | I don’t have evidence to identify that universe. | 1 |
 
-Offline verification passed 231 Python tests with two live tests skipped and
-passed Ruff lint and formatting checks. The npm launch started both local
-processes. A separate loopback HTTP probe timed out in this environment.
+Offline verification passed 231 Python tests with two live tests skipped,
+all eight browser tests, Ruff lint and formatting, and the production build.
+A Windows launch with hosted inference disabled returned a healthy API,
+served the Vite frontend, and exposed V2 capabilities through the frontend proxy.
 
 The two-call transcript fixture reports 200 simulated tokens. There is no live
 V2 model comparison or rubric score yet. Current free quota was not confirmed,
