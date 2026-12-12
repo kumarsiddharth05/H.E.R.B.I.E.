@@ -60,6 +60,8 @@ class V2Details(BaseModel):
     inference_calls: int
     total_tokens: int | None
     retrieval_unavailable: bool
+    clarification_choices: tuple[str, ...] = ()
+    incomplete: bool = False
 
 
 ChatStatus = Literal[

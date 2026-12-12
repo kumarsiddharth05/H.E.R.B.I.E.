@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { AssistantResponse, Citation, Message } from "./api";
+import ReactMarkdown from "react-markdown";
+import type { AssistantResponse, Citation, Message, Segment } from "./api";
 import { Icon } from "./Icon";
 import styles from "./workspace.module.css";
 
@@ -48,15 +49,39 @@ function CopyButton({ text }: { text: string }) {
   </button>;
 }
 
+const basisNames = {
+  conversation: "", sourced: "", general: "General knowledge · unverified", speculation: "Speculation",
+};
+
+const echoedBasisLabels = {
+  general: /^(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:general knowledge(?:[ \t]*[·–—-][ \t]*unverified|[ \t]+\(unverified\))?|unverified general knowledge)(?:(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?|(?:\*\*|__)?[ \t]*(?=\n|$))[ \t]*\n*/i,
+  speculation: /^(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:speculation|hypothetical reasoning)(?:(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?|(?:\*\*|__)?[ \t]*(?=\n|$))[ \t]*\n*/i,
+};
+
+function answerText(segment: Segment) {
+  const basis = segment.basis;
+  return basis === "general" || basis === "speculation"
+    ? segment.text.trimStart().replace(echoedBasisLabels[basis], "")
+    : segment.text;
+}
+
+function Markdown({ text }: { text: string }) {
+  return <ReactMarkdown skipHtml disallowedElements={["a", "img"]} unwrapDisallowed>{text}</ReactMarkdown>;
+}
+
 export function TranscriptMessage({ message, inspect, follow }: { message: Message; inspect: (selection: SourceSelection) => void; follow?: (question: string) => void }) {
   if (message.role === "user") return <div className={styles.userTurn}>
     <p>{message.text}</p><span className={styles.userMark} aria-hidden="true">You</span>
   </div>;
   const response = message.response;
-  const label = message.status && (!response?.v2 || response.abstained) ? statuses[message.status] : null;
+  const v2 = response?.v2;
+  const showStatus = !v2 || (response.abstained && (message.status !== "clarification_needed" ||
+    (v2.clarification_choices?.length ?? 0) >= 2));
+  const label = message.status && showStatus ? statuses[message.status] : null;
   const scopes = response?.continuity;
   const continuity = scopes ? [...new Set([...scopes.media, ...scopes.universes, ...(scopes.explicit_filter ? [scopes.explicit_filter] : [])])] : [];
   const citations = response?.citations ?? [];
+  const segments = response?.v2?.segments ?? [];
   const openSources = (sourceId?: string) => {
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
@@ -66,17 +91,19 @@ export function TranscriptMessage({ message, inspect, follow }: { message: Messa
       {scopes?.status === "universe_unverified" && <span className={styles.statusPill}>Universe unverified</span>}
     </div>
     {label && <div className={styles.statusLine}><span className={styles.statusPill}>{label}</span></div>}
-    {response?.v2 ? response.v2.segments.map((segment, index) => <p className={styles.answer} key={index}>
-      {segment.basis === "general" && <span className={styles.basis}>General knowledge · unverified</span>}
-      {segment.basis === "speculation" && <span className={styles.basis}>Speculation</span>}
-      {segment.continuity && !continuity.includes(segment.continuity) && <span className={styles.basis}>{scopeName(segment.continuity)}</span>}
-      {segment.text}
+    {response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
+      {basisNames[segment.basis] && segment.basis !== segments[index - 1]?.basis &&
+        <span className={styles.basis}>{basisNames[segment.basis]}</span>}
+      {segment.continuity && segment.continuity !== segments[index - 1]?.continuity &&
+        !continuity.includes(segment.continuity) && <span className={styles.basis}>{scopeName(segment.continuity)}</span>}
+      <Markdown text={answerText(segment)} />
       {segment.refs.map(ref => {
         const number = citations.findIndex(citation => citation.id === ref) + 1;
         return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)}
           aria-label={`Inspect source ${number}`}>{number}</button>;
       })}
-    </p>) : <p className={styles.answer}>{message.text}</p>}
+    </div>) : <p className={styles.answer}>{message.text}</p>}
+    {v2?.incomplete && <p className={styles.basis} role="status">Response incomplete</p>}
     {response?.v2?.retrieval_unavailable && <p className={styles.basis}>Some source lookup was unavailable.</p>}
     {!!response?.unanswered.length && <div className={styles.unanswered}>
       <strong>Still unanswered</strong>

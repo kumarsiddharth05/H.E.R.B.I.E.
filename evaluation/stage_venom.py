@@ -17,6 +17,8 @@ from herbie.wikidata import fetch_entities
 from herbie.wikipedia import API, AcquisitionError, WikipediaClient, request_json
 
 TITLES = ("Venom (character)", "Eddie Brock", "Symbiote (comics)", "Carnage (character)")
+EXPANSION = ("Venom (2018 film)", "Venom: Let There Be Carnage", "King in Black")
+SYMBIOTES = ("Flash Thompson", "Knull (character)", "Maximum Carnage", "Venom: The Last Dance")
 HEADINGS = {"h2", "h3", "h4", "h5", "h6"}
 OMIT = {"table", "aside", "sup", "style", "script", "figure"}
 END_SECTIONS = {"references", "external links", "see also", "further reading", "notes"}
@@ -62,10 +64,10 @@ class ArticleText(HTMLParser):
             self.sections.setdefault(tuple(name for _, name in self.path), []).append(value)
 
 
-def collect(contact: str) -> dict:
+def collect(contact: str, titles: tuple[str, ...] = TITLES) -> dict:
     wiki = WikipediaClient(contact, retries=0)
     articles = []
-    for title in TITLES:
+    for title in titles:
         doc = wiki.fetch(title)
         if doc.revision_id is None:
             raise AcquisitionError("The article has no pinnable revision")
@@ -132,12 +134,23 @@ def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--contact", default=os.getenv("HERBIE_WIKIMEDIA_CONTACT", ""))
     cli.add_argument("--output", type=Path, default=Path("data/venom-staging-v1.json"))
+    packs = cli.add_mutually_exclusive_group()
+    packs.add_argument(
+        "--expand", action="store_true", help="Stage the adjacent film and comics pack"
+    )
+    packs.add_argument("--symbiotes", action="store_true", help="Stage hosts, Knull and storylines")
     args = cli.parse_args()
     contact = args.contact.strip()
     if not contact or not contact.isascii() or not contact.isprintable():
         cli.error("Supply an ASCII email or URL contact for Wikimedia")
     try:
-        pack = collect(contact)
+        if args.expand and args.output == Path("data/venom-staging-v1.json"):
+            args.output = Path("data/venom-expansion-v1.json")
+        if args.symbiotes and args.output == Path("data/venom-staging-v1.json"):
+            args.output = Path("data/venom-symbiotes-v1.json")
+        pack = collect(
+            contact, SYMBIOTES if args.symbiotes else EXPANSION if args.expand else TITLES
+        )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         temp = None
         try:

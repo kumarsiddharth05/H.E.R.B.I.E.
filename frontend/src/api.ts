@@ -47,6 +47,8 @@ export interface AssistantResponse {
     followups: string[];
     retrieval_unavailable: boolean;
     provider: Provider;
+    clarification_choices?: string[];
+    incomplete?: boolean;
   } | null;
 }
 
@@ -114,7 +116,7 @@ export function describeError(error: unknown) {
   switch (error.status) {
     case 409: return "This conversation changed in another request. Review the latest messages before retrying.";
     case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your draft is kept.` : "The answer provider has reached its quota or rate limit. Your draft is kept for later.";
-    case 503: return error.code === "provider_unavailable" ? error.message : "A required service is temporarily unavailable. Try again shortly.";
+    case 503: return error.code.startsWith("provider_") ? error.message : "A required service is temporarily unavailable. Try again shortly.";
     case 504: return "The request timed out. Review the saved transcript before retrying.";
     default: return error.message;
   }

@@ -3,10 +3,11 @@
 ## V2 model-first preview
 
 The opt-in V2 workspace, API and conversation path are implemented. V1 remains
-the default at the engine boundary. Four Venom-related articles and four
-Wikidata records were staged separately. Live V2 conversational quality,
-semantic grounding, quota behavior and hosted topic-pack retrieval remain
-pending. See [preview verification](model_first_preview.md).
+the default at the engine boundary. V2 uses compact structured routing and
+natural-language Markdown answers with provenance-aware verification.
+Bounded Cloudflare checks exercised live turns, including persistence of a
+truncated answer. Factual quality and hosted retrieval for the staged Venom
+and symbiote packs remain open. See [preview verification](model_first_preview.md).
 
 ## Module 1 — completed
 

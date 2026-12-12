@@ -39,11 +39,19 @@ function turn(id: string, question: string, text: string, metadata: AssistantRes
 
 async function stubApi(page: Page, v2 = false) {
   let conversations = structuredClone<Conversation[]>(threads);
+  if (v2) conversations.push({
+    id: "v2-greeting", title: "Greeting", created_at: "2026-12-09T00:00:00Z", revision: 1,
+  });
   const transcripts = new Map<string, Message[]>([
     ["thor", turn("thor", "What is Thor’s hammer called in Marvel Comics?", "In Marvel Comics, Thor wields the enchanted hammer Mjolnir. The sources identify the hammer by name.", answer)],
     ["scarlet", turn("scarlet", "Who is Scarlet Witch in both continuities?", "The available sources identify Wanda Maximoff as Scarlet Witch.", {
       ...answer, status: "partial", citations: [], claims: [], continuity: null,
       unanswered: ["The available sources do not establish every difference between the two versions."],
+    })],
+    ["v2-greeting", turn("v2-greeting", "hi", "Hello! What would you like to explore?", {
+      ...answer, status: "clarification_needed", abstained: true, continuity: null,
+      citations: [], claims: [], v2: { provider: "cloudflare", retrieval_unavailable: false,
+        followups: [], segments: [{ text: "Hello! What would you like to explore?", basis: "conversation", refs: [], continuity: null }] },
     })],
     ["doom", turn("doom", "Which Earth does Doctor Doom come from?", "The retrieved sources don’t establish the requested universe.", {
       ...answer, status: "insufficient", citations: [], claims: [], continuity: null, abstained: true,
@@ -85,7 +93,8 @@ async function stubApi(page: Page, v2 = false) {
         followups: ["Compare the adaptations"],
         segments: [
           { text, basis: "sourced", refs: ["E1"], continuity: "marvel_comics" },
-          { text: "Let’s explore what the hammer represents.", basis: "general", refs: [], continuity: null },
+          { text: "**General knowledge:**\n\n### Symbolism\n\n- **Worthiness**\n- Responsibility", basis: "general", refs: [], continuity: null },
+          { text: "What the hammer represents changes with the story.", basis: "general", refs: [], continuity: null },
         ],
       };
       const [user, assistant] = turn(`${conversation.id}-${answers.length}`, payload.message, text, metadata, answers.length + 1);
@@ -131,15 +140,27 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   await page.getByLabel("Answer provider").selectOption("cloudflare");
   await page.getByLabel("Ask a Marvel question").fill("Tell me about Thor");
   await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.getByText("General knowledge · unverified")).toBeVisible();
+  await expect(page.getByText("General knowledge · unverified")).toHaveCount(1);
+  const turn = page.getByRole("article", { name: "H.E.R.B.I.E. response" });
+  await expect(turn.getByRole("heading", { name: "Symbolism" })).toBeVisible();
+  await expect(turn.getByRole("listitem").filter({ hasText: "Worthiness" })).toBeVisible();
+  await expect(turn.getByText("General knowledge:", { exact: true })).toHaveCount(0);
   expect(requests[0]).toMatchObject({ provider: "cloudflare" });
   await page.reload();
+  await expect(page.getByLabel("Answer provider")).toHaveValue("cloudflare");
   await expect(page.getByText("General knowledge · unverified")).toBeVisible();
   await page.getByRole("button", { name: "Inspect source 1", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Compare the adaptations" }).click();
   await expect(page.getByLabel("Ask a Marvel question")).toHaveValue("Compare the adaptations");
+});
+
+test("a legacy V2 greeting with no disambiguation choices has no clarification badge", async ({ page }) => {
+  await stubApi(page, true);
+  await page.goto("/?conversation=v2-greeting");
+  await expect(page.getByText("Hello! What would you like to explore?")).toBeVisible();
+  await expect(page.getByText("Clarification needed")).toHaveCount(0);
 });
 
 async function capture(page: Page, file: string) {

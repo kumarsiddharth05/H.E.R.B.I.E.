@@ -3,8 +3,9 @@
 ## V2 conversation preview
 
 `HERBIE_ENGINE` selects the chat engine at startup. V1 is the default.
-V2 uses native schema-based model decisions, bounded read-only retrieval
-and segment-level verification. It shares the API, provider adapters,
+V2 uses compact native-schema routing, bounded read-only retrieval and
+natural-language Markdown composition. It verifies each answer segment
+against request-local evidence IDs and selected continuity. It shares the API, provider adapters,
 SQLite transactions and current Upstash index with V1. Source metadata
 always comes from retrieval. Saved V2 segments identify a paragraph as
 sourced, general, speculative or conversational. The free-model allowlist

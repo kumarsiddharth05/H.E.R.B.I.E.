@@ -15,7 +15,11 @@ export function useWorkspace() {
   const [draft, setDraft] = useState("");
   const [scope, setScope] = useState("");
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [provider, setProvider] = useState<Provider>("groq");
+  const [provider, setProvider] = useState<Provider>(() =>
+    localStorage.getItem("herbie-v2-provider") === "cloudflare" ? "cloudflare" : "groq");
+  useEffect(() => {
+    localStorage.setItem("herbie-v2-provider", provider);
+  }, [provider]);
   const [pending, setPending] = useState("");
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);

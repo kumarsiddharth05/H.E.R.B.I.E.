@@ -115,7 +115,13 @@ def error_for_status(
 
 
 def incomplete(
-    reason, usage: Usage | None, reported: str | None, serving_provider: str | None = None
+    reason,
+    usage: Usage | None,
+    reported: str | None,
+    serving_provider: str | None = None,
+    *,
+    diagnostics: dict | None = None,
+    status: int | None = None,
 ):
     if reason in ("length", "MAX_TOKENS"):
         code, message = "output_limit", "Generation stopped at the configured output token limit"
@@ -133,7 +139,13 @@ def incomplete(
     else:
         code, message = "invalid_response", "Cloud provider did not return a complete text response"
     raise LLMError(
-        code, message, usage=usage, reported_model=reported, serving_provider=serving_provider
+        code,
+        message,
+        status=status,
+        usage=usage,
+        reported_model=reported,
+        serving_provider=serving_provider,
+        diagnostics=diagnostics,
     )
 
 
@@ -156,7 +168,12 @@ def chat_body(model: str, request: GenerationRequest, token_field: str) -> dict:
 
 
 def chat_response(
-    response: httpx.Response, payload: dict, *, wait: float | None, routed: bool = False
+    response: httpx.Response,
+    payload: dict,
+    *,
+    wait: float | None,
+    routed: bool = False,
+    allow_partial_text: bool = False,
 ) -> ProviderResponse:
     raw = dictionary(payload.get("usage"))
     usage = as_usage(
@@ -192,10 +209,23 @@ def chat_response(
     reason = first.get("finish_reason")
     content = string(message.get("content"))
     if message.get("refusal"):
-        incomplete("REFUSAL", usage, reported, served)
-    if reason != "stop" or not content:
-        incomplete(reason, usage, reported, served)
-    return ProviderResponse(content, reported, usage, served)
+        reason = "REFUSAL"
+    diagnostics = {
+        "finish_reason": reason
+        if reason in ("stop", "length", "tool_calls", "content_filter", "REFUSAL", "MAX_TOKENS")
+        else ("missing" if reason is None else "other"),
+        "completion_text": "present" if content else "empty",
+        "reasoning_tokens": token_count(
+            dictionary(raw.get("completion_tokens_details")).get("reasoning_tokens")
+        ),
+        "provider_http_status": response.status_code,
+    }
+    partial = allow_partial_text and reason in ("length", "MAX_TOKENS") and bool(content)
+    if (reason != "stop" and not partial) or not content:
+        incomplete(
+            reason, usage, reported, served, diagnostics=diagnostics, status=response.status_code
+        )
+    return ProviderResponse(content, reported, usage, served, diagnostics)
 
 
 class GroqProvider:
@@ -211,6 +241,8 @@ class GroqProvider:
                 sent=False,
             )
         body = chat_body(model, request, "max_completion_tokens")
+        if request.reasoning_effort is not None:
+            body.update(reasoning_effort=request.reasoning_effort, reasoning_format="hidden")
         if request.mode == "prompt":
             body["response_format"] = {"type": "json_object"}
         response, payload = post(
@@ -228,7 +260,12 @@ class GroqProvider:
                 if response.headers.get(f"x-ratelimit-remaining-{kind}") == "0"
             ]
             wait = max((delay for delay in resets if delay is not None), default=None)
-        return chat_response(response, payload, wait=wait)
+        return chat_response(
+            response,
+            payload,
+            wait=wait,
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
 
 
 class OpenRouterProvider:
@@ -299,11 +336,14 @@ class CloudflareProvider:
     def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
         if model != CLOUDFLARE_GPT_OSS:
             raise LLMError("invalid_request", "Select Cloudflare GPT-OSS 120B", sent=False)
+        body = chat_body(model, request, "max_tokens")
+        if request.reasoning_effort is not None:
+            body["reasoning_effort"] = request.reasoning_effort
         response, payload = post(
             self.client,
             self._endpoint,
             {"Authorization": f"Bearer {self._key}"},
-            chat_body(model, request, "max_tokens"),
+            body,
             request.timeout,
         )
         wait = seconds(response.headers.get("Retry-After"))
@@ -331,12 +371,19 @@ class CloudflareProvider:
                     status=response.status_code if not response.is_success else status,
                     retry_after=daily_reset if daily_reset is not None else wait,
                 )
-        result = chat_response(response, payload, wait=wait)
+        result = chat_response(
+            response,
+            payload,
+            wait=wait,
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
         if result.reported_model not in (model, "openai/gpt-oss-120b", "gpt-oss-120b"):
             raise LLMError(
                 "invalid_response", "Workers AI did not confirm the exact model", usage=result.usage
             )
-        return ProviderResponse(result.content, result.reported_model, result.usage, "cloudflare")
+        return ProviderResponse(
+            result.content, result.reported_model, result.usage, "cloudflare", result.diagnostics
+        )
 
 
 class GeminiProvider:

@@ -1,9 +1,12 @@
 """Adapt grounded agent results to the public API without exposing traces or credentials."""
 
+import json
 import sqlite3
 from contextlib import contextmanager
-from threading import Event
+from datetime import UTC, datetime
+from threading import Event, Lock
 from time import monotonic
+from uuid import uuid4
 
 import httpx
 
@@ -90,6 +93,7 @@ class ApiService:
         self.settings = settings
         self.conversations = ConversationStore(settings.conversation_db)
         self.model_budget = ProviderBudget()
+        self.diagnostics_lock = Lock()
 
     def readiness(self, deadline: Deadline) -> ReadinessResponse:
         conversation = knowledge = inference = "unavailable"
@@ -184,6 +188,28 @@ class ApiService:
                 yield store
 
         provider = request.provider or "groq"
+        trace = uuid4().hex[:12]
+
+        def event(phase: str, outcome: str, **metadata):
+            record = {
+                "time": datetime.now(UTC).isoformat(),
+                "trace": trace,
+                "provider": provider,
+                "phase": phase,
+                "outcome": outcome,
+                **metadata,
+            }
+            path = self.settings.conversation_db.with_suffix(".v2-diagnostics.jsonl")
+            try:
+                with self.diagnostics_lock:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if path.exists() and path.stat().st_size >= 256 * 1024:
+                        path.replace(path.with_suffix(".jsonl.1"))
+                    with path.open("a", encoding="utf-8") as log:
+                        log.write(json.dumps(record, separators=(",", ":")) + "\n")
+            except OSError:
+                pass
+
         with httpx.Client(follow_redirects=False) as client:
             target = self.model_target(client, environment(), provider)
             try:
@@ -197,8 +223,10 @@ class ApiService:
                     self.model_budget,
                     deadline.remaining,
                     self.settings.upstream_timeout,
+                    event,
                 )
             except TurnFailure as exc:
+                event("turn", exc.code, reason=exc.reason)
                 if exc.code == "rate_limit":
                     raise ApiError(
                         429,
@@ -218,29 +246,44 @@ class ApiService:
                     "unavailable",
                     "model_unavailable",
                 }:
+                    messages = {
+                        "authentication": "The selected provider rejected its credentials.",
+                        "billing": "The selected provider requires billing or other eligibility.",
+                        "configuration": "The selected provider is not configured for free access.",
+                        "connection": "The connection to the selected provider failed.",
+                        "model_unavailable": "The selected provider does not offer this model.",
+                        "unavailable": "The selected provider is temporarily unavailable.",
+                    }
+                    raise ApiError(503, f"provider_{exc.code}", messages[exc.code]) from None
+                if exc.code == "output_limit":
                     raise ApiError(
-                        503,
-                        "provider_unavailable",
-                        "The selected inference provider is unavailable.",
+                        502,
+                        "output_limit",
+                        f"The provider reached its output limit. Reference {trace}.",
                     ) from None
                 raise ApiError(
                     502,
                     "generation_failed",
-                    "The provider did not return a valid turn.",
+                    f"The provider did not return a valid turn. Reference {trace}.",
                 ) from None
         deadline.remaining()
         result = ChatResponse(answer=answer, **response.model_dump())
         if snapshot is not None:
-            user, assistant = self.conversations.append_turn(
-                snapshot,
-                question=request.message,
-                effective_query=request.message,
-                continuity=request.continuity,
-                answer=answer,
-                status=response.status,
-                response_json=response.model_dump_json(),
-                check_active=deadline.remaining,
-            )
+            event("persistence", "starting")
+            try:
+                user, assistant = self.conversations.append_turn(
+                    snapshot,
+                    question=request.message,
+                    effective_query=request.message,
+                    continuity=request.continuity,
+                    answer=answer,
+                    status=response.status,
+                    response_json=response.model_dump_json(),
+                    check_active=deadline.remaining,
+                )
+            except (ApiError, ConversationError, sqlite3.Error, OSError) as exc:
+                event("persistence", "failed", reason=type(exc).__name__)
+                raise
             result = ChatResponse.model_validate(
                 {
                     **result.model_dump(),
@@ -249,6 +292,7 @@ class ApiService:
                     "assistant_message_id": assistant.id,
                 }
             )
+        event("turn", "ok", persisted=snapshot is not None)
         return result
 
     def chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:

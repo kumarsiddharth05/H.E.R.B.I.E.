@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from time import perf_counter, sleep
 from typing import Literal, Protocol
@@ -38,6 +38,8 @@ class GenerationRequest:
     timeout: float = 20
     mode: OutputMode = "text"
     schema: dict | None = None
+    reasoning_effort: Literal["low", "medium", "high"] | None = None
+    allow_partial_text: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,7 @@ class ProviderResponse:
     reported_model: str | None = None
     usage: Usage | None = None
     serving_provider: str | None = None
+    diagnostics: dict = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class LLMError(Exception):
         reported_model: str | None = None,
         sent: bool = True,
         serving_provider: str | None = None,
+        diagnostics: dict | None = None,
     ):
         super().__init__(message)
         self.info = ErrorInfo(code, message, status)
@@ -82,6 +86,7 @@ class LLMError(Exception):
         self.reported_model = reported_model
         self.sent = sent
         self.serving_provider = serving_provider
+        self.diagnostics = diagnostics or {}
 
 
 class LLMProvider(Protocol):
@@ -200,16 +205,28 @@ def validate_content(text: str, validator: Draft202012Validator) -> dict:
     def invalid_constant(_):
         raise ValueError("nonstandard JSON constant")
 
+    detail = "invalid_json"
     try:
         parsed = json.loads(text, object_pairs_hook=pairs, parse_constant=invalid_constant)
-        if not isinstance(parsed, dict) or not validator.is_valid(parsed):
+        detail = "non_object"
+        if not isinstance(parsed, dict):
+            raise ValueError("schema requires an object")
+        detail = "schema"
+        issue = next(validator.iter_errors(parsed), None)
+        if issue is not None:
+            keyword = issue.validator
+            if keyword in {"type", "required", "additionalProperties", "enum", "anyOf", "items"}:
+                detail = keyword
             raise ValueError("schema mismatch")
+        detail = "invalid_number"
         # Reject numbers that overflowed the JSON decoder into infinity.
         json.dumps(parsed, allow_nan=False)
         return parsed
     except (ValueError, RecursionError, Unresolvable):
         raise LLMError(
-            "invalid_output", "Generated content failed local JSON Schema validation"
+            "invalid_output",
+            "Generated content failed local JSON Schema validation",
+            diagnostics={"validation_detail": detail},
         ) from None
 
 
@@ -237,6 +254,7 @@ def generate(
     *,
     retries: int = 1,
     max_wait: float = 30,
+    diagnose: Callable[[dict], None] | None = None,
 ) -> GenerationResult:
     started = perf_counter()
     history: list[Attempt] = []
@@ -285,6 +303,8 @@ def generate(
                     else validate_content(response.content, validator)
                 )
             except LLMError as exc:
+                if diagnose is not None:
+                    diagnose({**(response.diagnostics if response else {}), **exc.diagnostics})
                 code = exc.info.code
                 delay = exc.retry_after if exc.retry_after is not None else 2**ordinal
                 if code in TRANSIENT and ordinal < retries and delay <= max_wait:
@@ -315,6 +335,8 @@ def generate(
                 return finish(
                     error=exc.info, validation="invalid" if code == "invalid_output" else "not_run"
                 )
+            if diagnose is not None:
+                diagnose(response.diagnostics)
             history.append(
                 Attempt(
                     target.provider,

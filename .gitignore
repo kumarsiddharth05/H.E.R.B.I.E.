@@ -4,6 +4,7 @@
 .venv*/
 __pycache__/
 *.py[cod]
+*.v2-diagnostics.jsonl*
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
