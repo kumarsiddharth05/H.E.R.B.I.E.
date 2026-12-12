@@ -249,18 +249,53 @@ The generation count includes fallback and repair. `herbie-ask` and
 Outstanding live evaluations are tracked in
 [Module 11 acceptance](docs/module_status.md#module-11--final-integration-acceptance).
 
-## Run the local API
+## Run the local workspace
 
-Start the API from the repository root. The local launcher selects the
-existing pilot snapshot when the default knowledge database is absent.
-It binds to IPv4 loopback and accepts only local Host names. While free
-inference quota is unverified, use the offline mode for interface and
-conversation testing.
+Use Node.js 22.12 or later and the [project Python environment](#install-and-verify).
+The root scripts reuse `.venv-verify` when present, followed by `.venv`.
+Install the locked Node dependencies from the repository root.
 
 ```powershell
-$env:PYTHONPATH = 'src'
-.venv-verify/Scripts/python.exe -m herbie.local_api --offline
+npm.cmd ci
+npm.cmd --prefix frontend ci
+npm.cmd run dev:offline
 ```
+
+Open [H.E.R.B.I.E.](http://127.0.0.1:5173). Both servers log to the
+same terminal with `api` and `web` prefixes. Press **Ctrl+C** to stop both.
+If either server exits, the launcher stops the other and reports the
+first exit's success or failure.
+Use `npm.cmd` in Windows PowerShell or `npm` in other shells.
+
+| Root command | Purpose |
+| --- | --- |
+| `npm run dev` | Start FastAPI and Vite with verified free Groq inference |
+| `npm run dev:offline` | Start both without hosted retrieval or inference |
+| `npm run backend` | Start only FastAPI with verified free Groq inference |
+| `npm run backend:offline` | Start only FastAPI without hosted retrieval or inference |
+| `npm run frontend` | Start only Vite on port 5173 |
+| `npm run build` | Build the frontend into `frontend/dist` |
+| `npm test` | Run Pytest and the mocked Playwright suite |
+
+Use the Groq startup commands after confirming available free quota.
+They use the existing server-side `GROQ_API_KEY` or
+`GROQ_GPT_OSS_120B_API_KEY` for GPT-OSS 120B with fallback disabled.
+Starting either mode sends no inference requests. The local API
+launcher selects the existing pilot snapshot when the default
+knowledge database is absent, binds to loopback, and accepts local
+Host names only.
+
+Install Playwright's browser once before running the full regression suite.
+
+```powershell
+npm.cmd --prefix frontend exec -- playwright install chromium
+npm.cmd test
+```
+
+To use an existing Chrome installation, set
+`HERBIE_BROWSER_CHANNEL=chrome` before running the tests.
+
+## Local API reference
 
 | Method and path | Purpose |
 | --- | --- |
@@ -286,21 +321,8 @@ origins through the settings in [the environment template](.env.example).
 `/ready` returns 503 for unavailable dependencies. Its inference check
 verifies configuration without generating text or checking live quota.
 With offline mode, the knowledge and conversation stores can be ready
-while hosted dependencies report unavailable. After verifying current
-free Groq quota, restart with `--use-verified-groq` in place of
-`--offline`. This enables the configured free GPT-OSS 120B key for
-that process and disables fallback. [Local operations and deployment](docs/module11_operations.md)
-
-## Run the web workspace
-
-Start the web workspace from the repository root in a second terminal
-while the local API is running.
-
-```powershell
-Set-Location frontend
-npm.cmd ci
-npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
-```
+while hosted dependencies report unavailable.
+[Local operations and deployment](docs/module11_operations.md)
 
 Open [the local workspace](http://127.0.0.1:5173). Vite proxies
 `/api` to FastAPI on port 8000. The production build uses a same-origin
@@ -315,16 +337,8 @@ renamed directly. Saved assistant turns restore claim references, source
 details, attribution, continuity and response status. Existing transcripts
 retain their text and status and have no archived citation details.
 
-```powershell
-npm.cmd run build
-npx.cmd playwright install chromium
-npm.cmd test
-```
-
-To use an existing Chrome installation for Playwright, set
-`HERBIE_BROWSER_CHANNEL=chrome`. The browser tests use deterministic API
-fixtures. Set `HERBIE_SCREENSHOT_DIR` to an absolute path to save the
-desktop and mobile test captures.
+Set `HERBIE_SCREENSHOT_DIR` to an absolute path to save desktop and
+mobile captures from the mocked browser suite.
 
 ## Repository structure
 
@@ -332,6 +346,7 @@ desktop and mobile test captures.
 AGENTS.md                      Persistent engineering instructions
 README.md                      Installation and operation
 pyproject.toml                 Build, CLI, development dependencies and tools
+package.json                   Root development, build and test commands
 .gitignore                     Secrets, local tools and output exclusions
 .env.example                   Source, cloud provider and API settings
 .github/workflows/ci.yml        Offline Python 3.12 checks

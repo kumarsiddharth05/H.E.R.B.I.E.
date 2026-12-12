@@ -6,30 +6,15 @@ for explicit selection and stays outside automatic fallback.
 
 ## Local startup
 
-Use PowerShell in two terminals. The existing Windows verification
-environment and frontend dependencies can be reused. For a fresh
-backend environment, install the project in Python 3.12 using the
-[installation instructions](../README.md#install-and-verify) and use
-that environment's Python executable.
-
-**Backend**
+Run the root scripts from the project directory after
+[setting up the local dependencies](../README.md#run-the-local-workspace).
 
 ```powershell
-Set-Location -LiteralPath 'C:\Users\Admin\Desktop\User\Project\Marvel AI Agent'
-$env:PYTHONPATH = 'src'
-.venv-verify/Scripts/python.exe -m herbie.local_api --offline
-```
-
-**Frontend**
-
-```powershell
-Set-Location -LiteralPath 'C:\Users\Admin\Desktop\User\Project\Marvel AI Agent\frontend'
-npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+npm.cmd run dev:offline
 ```
 
 Open [H.E.R.B.I.E.](http://127.0.0.1:5173).
-Vite proxies requests to FastAPI on port 8000. Use `npm.cmd ci` in
-the frontend directory when dependencies need installing. The launcher
+Vite proxies requests to FastAPI on port 8000. The launcher
 uses `data/module2-smoke.sqlite` on this checkout because the default
 database is absent. `HERBIE_API_KNOWLEDGE_DB` can select another
 indexed corpus. `HERBIE_API_CONVERSATION_DB` controls the separate
@@ -39,11 +24,10 @@ The offline mode supports UI navigation, message history, conversation
 management and local clarification without consuming hosted quota.
 The process health endpoint remains available, and readiness reports
 the hosted dependencies as unavailable. After establishing free
-Groq quota, stop the backend and use the following command in the same
-backend terminal.
+Groq quota, press **Ctrl+C** and restart both services from the root.
 
 ```powershell
-.venv-verify/Scripts/python.exe -m herbie.local_api --use-verified-groq
+npm.cmd run dev
 ```
 
 That command uses the existing `GROQ_API_KEY` or

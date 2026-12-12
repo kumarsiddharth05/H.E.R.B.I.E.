@@ -1,0 +1,17 @@
+{
+  "name": "herbie-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend\" \"npm:frontend\"",
+    "dev:offline": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:offline\" \"npm:frontend\"",
+    "backend": "node scripts/python.mjs -m herbie.local_api --use-verified-groq",
+    "backend:offline": "node scripts/python.mjs -m herbie.local_api --offline",
+    "frontend": "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "npm --prefix frontend run build",
+    "test": "node scripts/python.mjs -m pytest && npm --prefix frontend test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
