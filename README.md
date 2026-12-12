@@ -2,23 +2,21 @@
 
 ## Try the V2 conversation preview
 
-From the project root, use the existing Node and Python setup. After confirming
-the current free allowance for each provider you intend to use, add the matching
-entries to `HERBIE_LLM_FREE_TARGETS` in the ignored `.env` file. For both providers:
+Run `npm run dev:v2` from the project root and open the local workspace.
+Choose a provider and model in the composer. You can switch routes within a
+conversation, and a failed request keeps your draft. Each turn uses the chosen
+route for both Decide and Compose. V2 has no automatic provider fallback.
+[Local workspace](http://127.0.0.1:5173)
 
-```dotenv
-HERBIE_LLM_FREE_TARGETS=groq:openai/gpt-oss-120b,cloudflare:@cf/openai/gpt-oss-120b
-```
+Groq remains the default. Groq, Cloudflare and SambaNova use local free-access
+confirmation tied to the configured credential. Set `HERBIE_LLM_FREE_TARGETS`
+to exact `provider:model` pairs to narrow the enabled routes. The selector
+shows unavailable routes and the reason they are blocked.
+[V2 provider status and configuration](docs/v2_provider_availability.md)
 
-Run `npm run dev:v2` and open [the local workspace](http://127.0.0.1:5173).
-Use the composer’s provider selector to choose an available route. Cloudflare
-retains its manual preview. Groq and SambaNova require a successful local V2
-qualification for the current key. The selector explains blocked candidates.
-See the [V2 provider report](docs/v2_provider_qualification.md).
-If the allowlist is unset, you can inspect the workspace and saved chats.
-Sending a V2 turn requires a configured hosted provider. For a backend-only
-startup, run `npm run backend:v2`. The existing `npm run dev` workflow keeps V1
-as the default, and `npm run dev:offline` disables hosted calls.
+Use `npm run backend:v2` for the V2 API alone. The existing `npm run dev`
+starts V1. To inspect V2 with inference disabled, set
+`HERBIE_LLM_FREE_TARGETS=disabled-for-local-smoke` before starting it.
 
 V2 marks unverified general knowledge and speculation in the transcript.
 Inline citations open the saved source details. [V2 verification, staging and

@@ -21,6 +21,7 @@ from herbie.assistant_response import (
 from herbie.conversation import StoredMessage
 from herbie.conversation_markdown import parse_answer
 from herbie.llm import GenerationRequest, Message, Target, generate
+from herbie.provider_registry import ROUTES
 from herbie.query_resolution import continuity, resolve
 from herbie.retrieval import Passage, is_duplicate, prepare
 from herbie.vector_store import CloudError, VectorReader
@@ -120,6 +121,8 @@ class ProviderBudget:
     def release(self, provider: str) -> None:
         with self.lock:
             self.active.remove(provider)
+            if provider == "ovhcloud":
+                self.ends[provider] = max(self.ends.get(provider, 0), monotonic() + 61)
 
     def block(self, provider: str, seconds: float | None) -> None:
         seconds = seconds if seconds is not None and math.isfinite(seconds) else 60
@@ -205,6 +208,7 @@ def converse(
     event: Callable[..., None],
 ) -> tuple[str, AssistantResponse]:
     usage: list[int | None] = []
+    profile = ROUTES[target.provider]
 
     def complete(phase: str, instructions: str, data: dict, *, depth: str = "standard"):
         routing = phase == "decide"
@@ -218,11 +222,16 @@ def converse(
                 Message("system", instructions),
                 Message("user", json.dumps(data, ensure_ascii=False)),
             ),
-            max_output_tokens=DECISION_TOKENS if routing else tokens[depth],
+            max_output_tokens=min(
+                DECISION_TOKENS if routing else tokens[depth],
+                profile.output_limit or DEEP_COMPOSE_TOKENS,
+            ),
             timeout=min(timeout, active()),
-            mode="native" if routing else "text",
+            mode=profile.routing_mode if routing else "text",
             schema=Decision.model_json_schema() if routing else None,
-            reasoning_effort="medium" if depth == "deep" else "low",
+            reasoning_effort=("medium" if depth == "deep" else "low")
+            if profile.reasoning
+            else None,
             allow_partial_text=not routing,
         )
         details: dict = {}

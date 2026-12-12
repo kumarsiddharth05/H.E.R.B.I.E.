@@ -237,7 +237,7 @@ def test_markdown_validation_degrades_individual_blocks_and_sanitizes_citations(
         reasons.append(reason)
 
     segments, citations = parse_answer(
-        "[sourced] Eddie hosted the symbiote. [e-abcd-1] [e-fake-9]\n\n"
+        "[sourced] Eddie hosted the symbiote. 【e-abcd-1】 ［e-fake-9］\n\n"
         "[sourced] [Another detail](https://example.com) [8]\n\n"
         "[general] " + ("long " * 800) + "\n\n[general] ",
         {"e-abcd-1": passage(hit(), 1, 1)},

@@ -28,7 +28,7 @@ def configure_local(*, offline: bool = False, verified_groq: bool = False) -> No
             HERBIE_LLM_FALLBACK="false",
         )
     elif not verified_groq and env.get("HERBIE_ENGINE") == "v2":
-        # A dedicated key still requires the explicit free-target allowlist.
+        # The provider registry checks free eligibility for the selected key.
         if not env.get("GROQ_API_KEY") and env.get("GROQ_GPT_OSS_120B_API_KEY"):
             os.environ["GROQ_API_KEY"] = env["GROQ_GPT_OSS_120B_API_KEY"]
     elif verified_groq:

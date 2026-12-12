@@ -71,6 +71,12 @@ async function stubApi(page: Page, v2 = false) {
           { id: "cloudflare", available: true, qualification: "manual_preview", cooldown_seconds: 0 },
           { id: "sambanova", available: true, qualification: "qualified", cooldown_seconds: 0 },
           { id: "inferbase", available: false, qualification: "blocked", cooldown_seconds: 0, reason: "Free route unverified." },
+          { id: "gemini", model: "gemini-3.8-flash", available: true, qualification: "qualified", cooldown_seconds: 0,
+            models: [
+              { id: "gemini-3.8-flash", available: true, availability_state: "ready", reason: "" },
+              { id: "gemini-3.6-flash", available: true, availability_state: "unverified", reason: "Free route trial." },
+            ],
+          },
         ],
       } });
       return;
@@ -169,13 +175,13 @@ test("switches qualified providers without replacing the conversation", async ({
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(1);
   const conversation = new URL(page.url()).searchParams.get("conversation");
-  await provider.selectOption("sambanova");
+  await provider.selectOption("gemini|gemini-3.6-flash");
   await composer.fill("What about his hammer?");
   await page.getByRole("button", { name: "Send question" }).click();
   await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(2);
-  expect(requests[1]).toMatchObject({ provider: "sambanova", conversation_id: conversation });
+  expect(requests[1]).toMatchObject({ provider: "gemini", model: "gemini-3.6-flash", conversation_id: conversation });
   await page.reload();
-  await expect(provider).toHaveValue("sambanova");
+  await expect(provider).toHaveValue("gemini|gemini-3.6-flash");
 });
 
 test("a legacy V2 greeting with no disambiguation choices has no clarification badge", async ({ page }) => {

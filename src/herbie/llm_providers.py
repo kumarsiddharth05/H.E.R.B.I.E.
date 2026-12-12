@@ -14,6 +14,7 @@ NIM_LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NIM_SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 OPENROUTER_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b:free"
 SAMBANOVA_GPT_OSS = "gpt-oss-120b"
+OVH_FREE_OLALA = "Olala-v1.0-mini-7A1B"
 CLOUDFLARE_GPT_OSS = "@cf/openai/gpt-oss-120b"
 
 
@@ -355,7 +356,11 @@ class OpenRouterProvider:
             request.timeout,
         )
         return chat_response(
-            response, payload, wait=seconds(response.headers.get("Retry-After")), routed=True
+            response,
+            payload,
+            wait=seconds(response.headers.get("Retry-After")),
+            routed=True,
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
         )
 
 
@@ -379,7 +384,155 @@ class NvidiaNimProvider:
             chat_body(model, request, "max_tokens"),
             request.timeout,
         )
-        return chat_response(response, payload, wait=seconds(response.headers.get("Retry-After")))
+        return chat_response(
+            response,
+            payload,
+            wait=seconds(response.headers.get("Retry-After")),
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
+
+
+class OvhFreeProvider:
+    """The public route stays anonymous and checks the live zero-price catalog."""
+
+    BASE = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+
+    def __init__(self, client: httpx.Client):
+        self.client = client
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if model != OVH_FREE_OLALA or request.max_output_tokens > 1024:
+            raise LLMError("invalid_request", "Select the capped OVHcloud free model", sent=False)
+        try:
+            catalog = self.client.get(f"{self.BASE}/models", timeout=request.timeout)
+        except httpx.TimeoutException:
+            raise LLMError("timeout", "OVHcloud free catalog timed out", sent=False) from None
+        except httpx.TransportError:
+            raise LLMError(
+                "connection", "OVHcloud free catalog is unreachable", sent=False
+            ) from None
+        error_for_status(
+            catalog, usage=None, retry_after=seconds(catalog.headers.get("Retry-After"))
+        )
+        try:
+            items = dictionary(catalog.json()).get("data")
+        except ValueError:
+            items = None
+        record = (
+            next((dictionary(item) for item in items if dictionary(item).get("id") == model), {})
+            if isinstance(items, list)
+            else {}
+        )
+        prices = dictionary(record.get("pricing"))
+        if not prices or any(
+            prices.get(key) != "0"
+            for key in (
+                "prompt",
+                "completion",
+                "request",
+                "image",
+                "input_cache_reads",
+                "input_cache_writes",
+            )
+        ):
+            raise LLMError("billing", "OVHcloud catalog did not confirm zero prices", sent=False)
+        body = chat_body(model, request, "max_tokens")
+        body["chat_template_kwargs"] = {"reasoning_effort": "disabled"}
+        response, payload = post(
+            self.client, f"{self.BASE}/chat/completions", {}, body, request.timeout
+        )
+        result = chat_response(
+            response,
+            payload,
+            wait=seconds(response.headers.get("Retry-After")),
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
+        if result.reported_model != model:
+            raise LLMError(
+                "invalid_response", "OVHcloud did not confirm the exact model", usage=result.usage
+            )
+        return result
+
+
+class InferbaseProvider:
+    """The caller must establish a managed-only key policy with one attempt."""
+
+    BASE = "https://api.inferbase.ai/api/v1/inference"
+
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._headers = {"Authorization": f"Bearer {key}"}
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if model != "openai-gpt-oss-120b" or request.max_output_tokens > 1024:
+            raise LLMError("invalid_request", "Select the capped Inferbase model", sent=False)
+        try:
+            credits = self.client.get(
+                f"{self.BASE}/credits", headers=self._headers, timeout=request.timeout
+            )
+        except httpx.TimeoutException:
+            raise LLMError(
+                "timeout", "Inferbase balance verification timed out", sent=False
+            ) from None
+        except httpx.TransportError:
+            raise LLMError(
+                "connection", "Inferbase balance verification failed", sent=False
+            ) from None
+        error_for_status(
+            credits, usage=None, retry_after=seconds(credits.headers.get("Retry-After"))
+        )
+        try:
+            balance = dictionary(credits.json())
+        except ValueError:
+            balance = {}
+        fields = (
+            "balance_micros",
+            "available_micros",
+            "purchased_available_micros",
+            "included_micros",
+        )
+        if any(type(balance.get(field)) is not int or balance[field] != 0 for field in fields):
+            raise LLMError(
+                "billing", "Confirm a zero-credit Inferbase account before proceeding", sent=False
+            )
+        body = chat_body(model, request, "max_tokens")
+        body["routing"] = {"scope": "inferbase", "intent": "text", "session_affinity": False}
+        body["extended_thinking"] = False
+        response, payload = post(
+            self.client, f"{self.BASE}/chat/completions", self._headers, body, request.timeout
+        )
+        if response.status_code == 402 and dictionary(payload.get("error")).get("code") in {
+            "free_plan_limit",
+            "free_plan_capacity",
+            "plan_limit",
+        }:
+            raise LLMError(
+                "rate_limit",
+                "Inferbase free allowance is unavailable",
+                status=402,
+                retry_after=seconds(response.headers.get("Retry-After")),
+            )
+        result = chat_response(
+            response,
+            payload,
+            wait=seconds(response.headers.get("Retry-After")),
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
+        usage = dictionary(payload.get("usage"))
+        routing = dictionary(payload.get("routing"))
+        if type(usage.get("cost_micros")) is not int or usage["cost_micros"] != 0:
+            raise LLMError(
+                "billing", "Inferbase did not report a zero-cost response", usage=result.usage
+            )
+        if (
+            routing.get("chain_length") not in (None, 1)
+            or routing.get("served_position") not in (None, 1)
+            or result.reported_model != model
+        ):
+            raise LLMError(
+                "invalid_response", "Inferbase did not confirm the pinned route", usage=result.usage
+            )
+        return result
 
 
 class CloudflareProvider:
@@ -523,6 +676,22 @@ class GeminiProvider:
         if dictionary(payload.get("promptFeedback")).get("blockReason"):
             incomplete("SAFETY", usage, reported)
         reason = first.get("finishReason")
-        if reason != "STOP" or not content.strip():
-            incomplete(reason, usage, reported)
-        return ProviderResponse(content, reported, usage)
+        partial = request.mode == "text" and request.allow_partial_text and reason == "MAX_TOKENS"
+        diagnostics = {
+            "finish_reason": {
+                "STOP": "stop",
+                "MAX_TOKENS": "length",
+                "SAFETY": "content_filter",
+            }.get(reason, "other")
+            if isinstance(reason, str)
+            else "missing",
+            "reasoning_tokens": thoughts,
+            "completion_text": "present" if content.strip() else "empty",
+            "provider_http_status": response.status_code,
+            "quota_headers": quota_headers(response),
+        }
+        if (reason != "STOP" and not partial) or not content.strip():
+            incomplete(
+                reason, usage, reported, diagnostics=diagnostics, status=response.status_code
+            )
+        return ProviderResponse(content, reported, usage, diagnostics=diagnostics)

@@ -11,7 +11,10 @@ LABEL = re.compile(
     r"^\[(general|sourced|speculation|conversation)(?:\|([\w-]{1,32}))?\][ \t]*(?:\n[ \t]*)?",
     re.IGNORECASE,
 )
-REF = re.compile(r"\[\s*(e-[\w-]+|e\d+|\d+|source[ _:-]+\d+)\s*\]", re.IGNORECASE)
+REFERENCE = r"(e-[\w-]+|e\d+|\d+|source[ _:-]+\d+)"
+REF = re.compile(
+    rf"\[\s*{REFERENCE}\s*\]|【\s*{REFERENCE}\s*】|［\s*{REFERENCE}\s*］", re.IGNORECASE
+)
 LINK = re.compile(r"!?\[([^\]\n]*)\]\(\s*[^)\n]*\)")
 URL = re.compile(r"(?i)(?:https?://|www\.)[^\s<>\])]+")
 REASONING = re.compile(r"<(?:think|analysis|reasoning)\b[^>]*>", re.IGNORECASE)
@@ -84,7 +87,11 @@ def parse_answer(
         value, url_count = URL.subn("", value)
         if link_count or url_count:
             degradation("model_link_removed")
-        raw_refs = tuple(dict.fromkeys(match[1] for match in REF.finditer(value)))
+        raw_refs = tuple(
+            dict.fromkeys(
+                next(part for part in match.groups() if part) for match in REF.finditer(value)
+            )
+        )
         value = REF.sub("", value).strip()
         if not value:
             degradation("empty_block_removed")

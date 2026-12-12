@@ -8,7 +8,14 @@ from herbie.api_models import ApiSettings
 from herbie.api_service import ApiService
 from herbie.llm import GenerationRequest, Message, Target, generate
 from herbie.llm_config import configured_targets
-from herbie.llm_providers import CLOUDFLARE_GPT_OSS, SAMBANOVA_GPT_OSS, SambaNovaProvider
+from herbie.llm_providers import (
+    CLOUDFLARE_GPT_OSS,
+    OVH_FREE_OLALA,
+    SAMBANOVA_GPT_OSS,
+    InferbaseProvider,
+    OvhFreeProvider,
+    SambaNovaProvider,
+)
 from herbie.provider_registry import Evidence, credential_fingerprint
 
 
@@ -119,6 +126,110 @@ def test_sambanova_cannot_be_part_of_automatic_provider_order():
     with httpx.Client() as client:
         targets = configured_targets(client, env, fallback=True)
     assert [target.provider for target in targets] == ["groq"]
+
+
+def test_agent_quality_and_historical_rate_limit_do_not_block_verified_free_keys(
+    tmp_path, monkeypatch
+):
+    env = {
+        "GROQ_API_KEY": "groq-local-key",
+        "SAMBANOVA_API_KEY": "samba-local-key",
+        "HERBIE_V2_QUALIFICATIONS": str(tmp_path / "qualifications.json"),
+    }
+    records = {
+        "groq": Evidence(
+            model="openai/gpt-oss-120b",
+            authenticated=True,
+            model_available=True,
+            credential_fingerprint=credential_fingerprint(env, "groq"),
+            free_confirmed=True,
+            decide=True,
+            compose=True,
+            conversation=False,
+        ),
+        "sambanova": Evidence(
+            model=SAMBANOVA_GPT_OSS,
+            authenticated=True,
+            model_available=True,
+            credential_fingerprint=credential_fingerprint(env, "sambanova"),
+            free_confirmed=True,
+            failure="rate_limit",
+        ),
+    }
+    (tmp_path / "qualifications.json").write_text(
+        json.dumps({key: item.model_dump() for key, item in records.items()})
+    )
+    monkeypatch.setattr("herbie.api_service.environment", lambda: env)
+    service = ApiService(ApiSettings(engine="v2", conversation_db=tmp_path / "chat.sqlite"))
+    options = {item.id: item.models[0] for item in service.capabilities().providers}
+    assert options["groq"].available and options["groq"].compatibility == "verified"
+    assert options["groq"].answer_quality == "review_required"
+    assert (
+        options["sambanova"].available and options["sambanova"].availability_state == "rate_limited"
+    )
+    service.model_budget.block("sambanova", 10)
+    assert not next(o for o in service.capabilities().providers if o.id == "sambanova").available
+
+
+def test_ovh_does_not_send_inference_if_price_changed():
+    calls = []
+
+    def respond(request):
+        calls.append(request.method)
+        assert "authorization" not in request.headers
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": OVH_FREE_OLALA,
+                        "pricing": {"prompt": "0", "completion": "0.1"},
+                    }
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        result = generate(
+            GenerationRequest((Message("user", "Hello"),)),
+            (
+                Target(
+                    "ovhcloud",
+                    OVH_FREE_OLALA,
+                    OvhFreeProvider(client),
+                ),
+            ),
+            retries=0,
+        )
+    assert calls == ["GET"] and result.error.code == "billing"
+
+
+def test_inferbase_preflight_refuses_credit_balance():
+    def respond(request):
+        assert request.method == "GET" and request.url.path.endswith("/credits")
+        return httpx.Response(
+            200,
+            json={
+                "balance_micros": 1,
+                "available_micros": 1,
+                "purchased_available_micros": 1,
+                "included_micros": 0,
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        result = generate(
+            GenerationRequest((Message("user", "Hello"),)),
+            (
+                Target(
+                    "inferbase",
+                    "openai-gpt-oss-120b",
+                    InferbaseProvider(client, "fake"),
+                ),
+            ),
+            retries=0,
+        )
+    assert result.error.code == "billing"
 
 
 def test_cloudflare_stays_manual_with_exact_approved_model(tmp_path, monkeypatch):

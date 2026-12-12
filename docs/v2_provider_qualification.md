@@ -1,5 +1,8 @@
 # V2 provider expansion
 
+This report preserves the earlier discovery and qualification runs.
+[Current provider availability and configuration](v2_provider_availability.md)
+
 The working Markdown conversation checkpoint is `e93ad1a`. Provider discovery
 used read-only GET requests. On December 12, 2026, the owner confirmed the
 Groq, SambaNova and Inferbase plan types but could not establish remaining

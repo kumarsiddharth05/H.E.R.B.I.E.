@@ -15,15 +15,18 @@ export function useWorkspace() {
   const [draft, setDraft] = useState("");
   const [scope, setScope] = useState("");
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [provider, setProvider] = useState<Provider>(() => {
-    const saved = localStorage.getItem("herbie-v2-provider");
-    return isProvider(saved) ? saved : "groq";
+  const [selection, setSelection] = useState(() => {
+    const saved = localStorage.getItem("herbie-v2-provider") ?? "groq";
+    return isProvider(saved.split("|")[0]) ? saved : "groq";
   });
+  const [selectedProvider, model] = selection.split("|");
+  const provider: Provider = isProvider(selectedProvider) ? selectedProvider : "groq";
   useEffect(() => {
-    localStorage.setItem("herbie-v2-provider", provider);
-  }, [provider]);
+    localStorage.setItem("herbie-v2-provider", selection);
+  }, [selection]);
   const [pending, setPending] = useState("");
-  const providerOption = capabilities?.providers.find(option => option.id === provider);
+  const providerInfo = capabilities?.providers.find(option => option.id === provider);
+  const providerOption = providerInfo?.models?.find(option => option.id === (model || providerInfo?.model)) ?? providerInfo;
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -129,7 +132,8 @@ export function useWorkspace() {
           selectConversation(created);
           setList(old => [created, ...old]);
         }
-        await api.chat(id, question, continuity || null, capabilities?.engine === "v2" ? provider : undefined);
+        await api.chat(id, question, continuity || null, capabilities?.engine === "v2" ? provider : undefined,
+          capabilities?.engine === "v2" ? model : undefined);
         setDraft("");
         // The server returns the same metadata on read, including after a reload.
         await read(id);
@@ -193,7 +197,7 @@ export function useWorkspace() {
 
   return {
     list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
-    setDraft, setScope, capabilities, provider, providerOption, setProvider, start, open, send, rename, remove, older,
+    setDraft, setScope, capabilities, providerOption, selection, setSelection, start, open, send, rename, remove, older,
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
     refreshHistory: () => run("history", () => refreshList()),
   };

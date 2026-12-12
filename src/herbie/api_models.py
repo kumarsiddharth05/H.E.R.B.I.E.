@@ -97,6 +97,25 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
+class ProviderModelOption(BaseModel):
+    id: str
+    available: bool
+    availability_state: str
+    cooldown_seconds: int = 0
+    reason: str
+    routing_mode: Literal["native", "prompt"]
+    compatibility: Literal["verified", "unverified"]
+    answer_quality: Literal["passed", "review_required", "unverified"]
+    free_confirmed: bool
+    authenticated: bool | None = None
+    model_available: bool | None = None
+    structured_routing: bool | None = None
+    natural_language: bool | None = None
+    recent_failure: str | None = None
+    last_latency_ms: float | None = None
+    quota_headers: dict[str, str] = Field(default_factory=dict)
+
+
 class ProviderOption(BaseModel):
     id: ProviderName
     available: bool
@@ -104,6 +123,7 @@ class ProviderOption(BaseModel):
     cooldown_seconds: int
     label: str = ""
     model: str = ""
+    models: list[ProviderModelOption] = Field(default_factory=list)
     configured: bool = False
     availability_state: str = "unverified"
     authenticated: bool | None = None
@@ -130,6 +150,7 @@ class ChatRequest(BaseModel):
     conversation_id: UUID4 | None = Field(default=None, description="Omit for a stateless turn.")
     continuity: str | None = Field(default=None, max_length=32, examples=["mcu", "Earth-616"])
     provider: ProviderName | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
 
     @field_validator("message")
     @classmethod

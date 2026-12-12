@@ -1,8 +1,10 @@
 """Exact V2 routes and local qualification evidence. Discovery never runs in chat."""
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import compare_digest
 from pathlib import Path
@@ -10,9 +12,17 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from herbie.llm_providers import CLOUDFLARE_GPT_OSS, SAMBANOVA_GPT_OSS
+from herbie.llm_providers import (
+    CLOUDFLARE_GPT_OSS,
+    NIM_LIGHTNING,
+    NIM_SUPER,
+    OVH_FREE_OLALA,
+    SAMBANOVA_GPT_OSS,
+)
 
-ProviderName = Literal["groq", "cloudflare", "sambanova", "inferbase", "ovhcloud"]
+ProviderName = Literal[
+    "groq", "cloudflare", "sambanova", "inferbase", "ovhcloud", "gemini", "openrouter", "nvidia"
+]
 
 
 @dataclass(frozen=True)
@@ -23,6 +33,13 @@ class Route:
     reason: str
     reasoning: tuple[str, ...] = ()
     integrated: bool = True
+    alternatives: tuple[str, ...] = ()
+    routing_mode: Literal["native", "prompt"] = "native"
+    output_limit: int | None = None
+
+    @property
+    def models(self) -> tuple[str, ...]:
+        return (self.model, *self.alternatives)
 
 
 EFFORT = ("low", "medium", "high")
@@ -31,7 +48,7 @@ ROUTES: dict[ProviderName, Route] = {
         "Groq",
         "openai/gpt-oss-120b",
         ("GROQ_API_KEY", "GROQ_GPT_OSS_120B_API_KEY"),
-        "Fresh-key V2 qualification pending.",
+        "Confirm this key belongs to a Groq Free organization.",
         EFFORT,
     ),
     "cloudflare": Route(
@@ -45,22 +62,48 @@ ROUTES: dict[ProviderName, Route] = {
         "SambaNova",
         SAMBANOVA_GPT_OSS,
         ("SAMBANOVA_API_KEY",),
-        "Free account and V2 qualification required.",
+        "Confirm this key belongs to a SambaNova Free account.",
         EFFORT,
     ),
     "inferbase": Route(
         "Inferbase",
         "openai-gpt-oss-120b",
         ("INFERBASE_API_KEY",),
-        "Managed upstream and zero-cost enforcement are unverified.",
-        integrated=False,
+        "Verify managed-only routing, no fallback and an active zero-cost allocation.",
+        routing_mode="prompt",
+        output_limit=1024,
     ),
     "ovhcloud": Route(
         "OVHcloud",
-        "gpt-oss-120b",
+        OVH_FREE_OLALA,
         ("OVH_CLOUD_API_KEY",),
-        "Authenticated route is metered and free access is unverified.",
-        integrated=False,
+        "Only the anonymous Olala route has a verified zero-price catalog entry.",
+        alternatives=("gpt-oss-120b",),
+        routing_mode="prompt",
+        output_limit=1024,
+    ),
+    "gemini": Route(
+        "Google Gemini",
+        "gemini-3.8-flash",
+        ("GEMINI_API_KEY",),
+        "A Gemini API key for a verified Free project is required.",
+        routing_mode="prompt",
+        alternatives=("gemini-3.6-flash",),
+    ),
+    "openrouter": Route(
+        "OpenRouter",
+        "nvidia/nemotron-3.5-super-vl:free",
+        ("OPENROUTER_API_KEY",),
+        "An OpenRouter key and a current zero-price route are required.",
+        routing_mode="prompt",
+    ),
+    "nvidia": Route(
+        "NVIDIA NIM",
+        NIM_SUPER,
+        ("NVIDIA_API_KEY",),
+        "A key with NVIDIA Free Endpoint access is required.",
+        alternatives=(NIM_LIGHTNING,),
+        routing_mode="prompt",
     ),
 }
 
@@ -71,10 +114,14 @@ class Evidence(BaseModel):
     authenticated: bool | None = None
     model_available: bool | None = None
     free_confirmed: bool | None = None
+    managed_no_fallback: bool = False
     decide: bool | None = None
     compose: bool | None = None
     conversation: bool | None = None
+    answer_quality: Literal["passed", "review_required"] | None = None
     latency_ms: float | None = Field(default=None, ge=0)
+    retry_at: datetime | None = None
+    quota_headers: dict[str, str] = Field(default_factory=dict)
     failure: (
         Literal[
             "authentication",
@@ -90,6 +137,15 @@ class Evidence(BaseModel):
         ]
         | None
     ) = None
+
+    def cooldown(self) -> int:
+        if self.retry_at is None or self.retry_at.tzinfo is None:
+            return 0
+        return max(0, math.ceil((self.retry_at - datetime.now(UTC)).total_seconds()))
+
+    @property
+    def compatible(self) -> bool:
+        return self.decide is True and self.compose is True
 
     @property
     def qualified(self) -> bool:
@@ -109,28 +165,33 @@ def evidence_path(env: Mapping[str, str]) -> Path:
     return Path(env.get("HERBIE_V2_QUALIFICATIONS", "data/v2-provider-qualifications.json"))
 
 
-def qualification(env: Mapping[str, str], provider: ProviderName) -> Evidence | None:
+def qualification(
+    env: Mapping[str, str], provider: ProviderName, model: str | None = None
+) -> Evidence | None:
     path = evidence_path(env)
     try:
         with path.open(encoding="utf-8") as stream:
             data = json.loads(stream.read(64_000))
-        result = Evidence.model_validate(data[provider])
+        selected = model or ROUTES[provider].model
+        result = Evidence.model_validate(data.get(f"{provider}:{selected}", data.get(provider)))
     except (OSError, ValueError, TypeError, KeyError, ValidationError):
         return None
-    if result.model != ROUTES[provider].model:
+    if result.model != selected or selected not in ROUTES[provider].models:
         return None
     if result.credential_fingerprint and not compare_digest(
         result.credential_fingerprint, credential_fingerprint(env, provider)
     ):
         return None
-    if result.qualified and not result.credential_fingerprint:
+    if (result.free_confirmed or result.managed_no_fallback) and not result.credential_fingerprint:
         return None
     return result
 
 
 def credential_fingerprint(env: Mapping[str, str], provider: ProviderName) -> str:
-    key = v2_environment(env, provider).get(ROUTES[provider].keys[0], "").strip()
-    return sha256(f"{provider}\0{key}".encode()).hexdigest()
+    keys = ROUTES[provider].keys[:1] if provider == "groq" else ROUTES[provider].keys
+    mapped = v2_environment(env, provider)
+    values = "\0".join(mapped.get(name, "").strip() for name in keys)
+    return sha256(f"{provider}\0{values}".encode()).hexdigest()
 
 
 def v2_environment(env: Mapping[str, str], provider: ProviderName) -> dict[str, str]:

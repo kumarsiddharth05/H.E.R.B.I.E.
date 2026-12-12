@@ -9,6 +9,13 @@ Bounded Cloudflare checks exercised live turns, including persistence of a
 truncated answer. Factual quality and hosted retrieval for the staged Venom
 and symbiote packs remain open. See [preview verification](model_first_preview.md).
 
+The V2 composer supports manual provider and model switching in a saved
+conversation. Groq and Cloudflare are ready. SambaNova remains retryable
+after its last rate limit. Inferbase and OVHcloud are constrained by
+routing policy and quota respectively. Gemini, OpenRouter and NVIDIA
+require local credentials to exercise their candidate routes.
+[Current provider verification](v2_provider_availability.md)
+
 ## Module 1 — completed
 
 Implemented the repository foundation, source feasibility review, and

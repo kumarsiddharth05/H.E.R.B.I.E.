@@ -22,17 +22,23 @@ export interface Citation {
   attribution_url: string | null;
 }
 
-export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud";
+export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud" | "gemini" | "openrouter" | "nvidia";
 export interface Capabilities {
   engine: "v1" | "v2";
   providers: {
-    id: Provider; available: boolean; label?: string; reason?: string;
+    id: Provider; available: boolean; label?: string; reason?: string; model?: string;
+    availability_state?: string;
+    models?: {
+      id: string; available: boolean; availability_state: string; reason: string;
+      cooldown_seconds?: number; compatibility?: string; answer_quality?: string;
+    }[];
     qualification: "primary" | "manual_preview" | "qualified" | "blocked" | "rejected";
     cooldown_seconds: number;
   }[];
 }
 export const providerNames: Record<Provider, string> = {
   groq: "Groq", cloudflare: "Cloudflare", sambanova: "SambaNova", inferbase: "Inferbase", ovhcloud: "OVHcloud",
+  gemini: "Google Gemini", openrouter: "OpenRouter", nvidia: "NVIDIA NIM",
 };
 export function isProvider(value: string | null): value is Provider {
   return value !== null && Object.hasOwn(providerNames, value);
@@ -117,8 +123,8 @@ export const api = {
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
   capabilities: () => request<Capabilities>("/capabilities"),
-  chat: (id: string, message: string, continuity: string | null, provider?: Provider) =>
-    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}) }),
+  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string) =>
+    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}) }),
 };
 
 export function describeError(error: unknown) {
