@@ -319,6 +319,8 @@ VL's incomplete 32-case record is retained as-is.
 
 ## Module 7 — accepted for continued development
 
+Module 7 is checkpointed at `7c2ea8e`.
+
 `herbie-chat` creates, reads, continues and deletes conversations in a
 separate SQLite store. Conversation and message UUIDs identify the
 transcript and each turn. A revision check prevents a stale response
@@ -338,6 +340,25 @@ recorded a local clarification, showed the transcript and deleted it.
 Conversational generation was tested with mocked inference. The live
 conversation checks have moved to
 [Module 11 acceptance](#module-11--final-integration-acceptance).
+
+## Module 8 — bounded orchestration, offline verified
+
+`herbie-agent` orchestrates typed entity, continuity, knowledge retrieval
+and source inspection tools. It decomposes compound questions and uses
+accumulated evidence to choose up to two additional search rounds. It
+tracks and suppresses duplicate lookups, ranks and deduplicates passages,
+and clarifies unresolved identity or continuity before remote work.
+Generation, fallback and repair share a request bound. The original
+question and citation contract are preserved. Conversation mode continues
+an existing SQLite session with fresh retrieval and user-authored context.
+
+GPT-OSS 120B remains primary. The agent's automatic fallback accepts
+only qualified Groq targets. Module 8 adds no cloud dependency or
+provider configuration change. The regression suite passed 188 tests
+with two opt-in live retrieval skips. Ruff lint, formatting and
+`git diff --check` passed. An installed CLI smoke test verified stateless
+and conversational clarification with zero remote calls. The live
+agentic integration evaluation belongs to Module 11.
 
 ## Module 11 — final integration acceptance
 

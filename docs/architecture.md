@@ -318,3 +318,52 @@ The chat CLI carries Module 6's provisional provider policy. Groq is the
 default. Super VL is excluded from RAG fallback pending qualification,
 and Gemini is excluded while its RAG behavior is unverified. The Module 5
 adapters and explicit provider selection remain available.
+
+## Module 8 bounded orchestration
+
+`herbie-agent` is an opt-in orchestration entry point with typed entity
+resolution, continuity resolution, knowledge retrieval and source
+inspection. The tools reuse the registry and existing validated corpus
+reader. Source inspection reads provenance, content hashes and ranks
+from validated passages already in memory. It issues no network request.
+
+- The planner decomposes explicit multi-part questions at question
+  boundaries and supported coordinated interrogatives. It plans up to
+  six aspects and retains the remaining text in the final aspect if
+  that limit is reached. The original question is used for generation.
+  A part can inherit a single earlier subject and can narrow retrieval
+  to an expressly named continuity. Unresolved identities or a
+  conflicting explicit scope prompt clarification before connecting to
+  the corpus.
+- One initial lookup is followed by at most two additional rounds.
+  Each round uses accumulated evidence to choose an uncovered subject
+  or aspect. A compound question can progress from a subquestion to a
+  shorter keyword refinement if coverage is still missing. The planner
+  will not repeat a normalized query with the same filter and search
+  settings. A failed primary lookup ends the turn. A failed supplement
+  is recorded and available evidence stays usable.
+- Selection reserves space for distinct aspects using subject ID, scope
+  and lexical overlap. Those are relevance heuristics. Semantic support
+  still depends on the retrieved text. The agent retains the first
+  validated version of a repeated chunk, reports changed duplicates,
+  and uses the established overlap deduplication and citation validator.
+- The trace records the plan, scope, round, query, reason, outcome,
+  returned chunk IDs, selected source provenance and termination reason.
+  Models can propose only the existing answer schema. The adapter makes
+  one search attempt per remote tool action. Its bounded namespace
+  preflight is counted separately from the retrieval rounds.
+- The established RAG pipeline assembles the final evidence once and
+  validates claims from native schema output. A generation budget of
+  at most four provider requests covers the initial draft, eligible
+  fallback and validation repair. Per-request retries are disabled in
+  this entry point. The original question remains the basis for answer
+  generation. Focused queries are used only for corpus search.
+- The optional conversation ID uses the existing SQLite turn service.
+  Clarifications skip search and generation. Context resolution uses
+  bounded user-authored history. Saved assistant messages stay outside
+  the cited evidence. The JSON output includes the existing RAG or chat
+  response together with the agent's limits and search trace.
+
+Module 11 owns live end-to-end acceptance. GPT-OSS 120B on Groq is the
+default, and the agent's automatic alternatives are limited to the
+qualified Groq route.

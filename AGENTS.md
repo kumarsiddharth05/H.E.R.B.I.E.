@@ -20,6 +20,9 @@ decisions, implementation status, and actual verification results in `docs/`.
    validate citations deterministically. Evaluate semantic support separately.
 7. Persist conversations in a separate SQLite store. Use bounded, user-authored
    context to resolve follow-ups. Retrieve fresh evidence on each answered turn.
+8. Orchestrate typed, read-only evidence tools. Decompose multi-part queries,
+   refine evidence within two additional retrieval rounds, and trace scope
+   and termination. Reuse the grounded answer and conversation contracts.
    Further modules require authorization and approved scope.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and

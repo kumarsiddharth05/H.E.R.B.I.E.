@@ -28,6 +28,7 @@ herbie-search = "herbie.search_cli:main"
 herbie-llm = "herbie.llm_cli:main"
 herbie-ask = "herbie.ask_cli:main"
 herbie-chat = "herbie.chat_cli:main"
+herbie-agent = "herbie.agent_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

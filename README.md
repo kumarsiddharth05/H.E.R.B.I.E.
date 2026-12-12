@@ -224,6 +224,31 @@ Ambiguous follow-ups return a clarification. Saved assistant answers
 are available through `show` and are excluded from new evidence and prompts.
 Deletion removes the selected conversation and all its stored messages.
 
+## Use bounded evidence planning
+
+`herbie-agent` breaks explicit multi-part questions into searchable
+aspects. It can refine uncovered aspects within their continuity scope
+before sending a combined evidence snapshot to grounded generation.
+Unresolved subjects and conflicting scopes can prompt clarification
+without contacting the corpus. Use `--json` to see the plan, search
+rounds, source provenance, termination reason and validated citations.
+
+```powershell
+.venv/Scripts/herbie-agent.exe --knowledge-db data/module2-smoke.sqlite --json "What artifacts do Thor and Doctor Doom use in Marvel Comics?"
+$agentConversation = .venv/Scripts/herbie-chat.exe new
+.venv/Scripts/herbie-agent.exe --conversation-id $agentConversation "Who plays Thor in the MCU?"
+.venv/Scripts/herbie-agent.exe --conversation-id $agentConversation --json "What was his first MCU appearance?"
+```
+
+Create the conversation with `herbie-chat new` before using its ID. The
+agent defaults to one corpus search, at most two additional rounds,
+and three generation requests.
+`--max-searches` and `--max-generation-requests` configure their bounds.
+The generation count includes fallback and repair. `herbie-ask` and
+`herbie-chat` retain their existing single-retrieval entry points.
+Outstanding live evaluations are tracked in
+[Module 11 acceptance](docs/module_status.md#module-11--final-integration-acceptance).
+
 ## Repository structure
 
 ```text
