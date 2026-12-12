@@ -10,14 +10,16 @@ decisions, implementation status, and actual verification results in `docs/`.
    prototype. This is Module 1.
 2. After explicit authorization, define continuity-aware entities, normalize
    approved source material, and evaluate coverage and provenance.
-3. After explicit authorization for each stage, add remote hybrid retrieval,
+3. Connect authoritative SQLite chunks to Upstash Vector with hosted dense
+   and sparse inference and incremental reconciliation. Keep Qdrant optional.
+4. After explicit authorization for each stage, add remote hybrid retrieval,
    grounded generation, conversational memory and bounded agentic reasoning,
    then expose the approved application interfaces. Detailed scope and numbering
    beyond Module 1 require user approval.
 
 Use Python 3.12 as the initial baseline, FastAPI for the backend, React and
-TypeScript for the frontend, Qdrant Cloud for vector storage, hosted
-all-MiniLM-L6-v2 for dense embeddings, hosted BM25 for sparse retrieval,
+TypeScript for the frontend, Upstash Vector as the primary vector store,
+hosted text-embedding-3-small for dense embeddings, hosted BM25 for sparse retrieval,
 Reciprocal Rank Fusion and metadata filtering, SQLite for conversation
 persistence, and native Python for orchestration. Keep cloud model providers
 and model names configurable behind a provider-independent boundary.
@@ -47,5 +49,8 @@ output, and tests before closing acquisition work. Module 2 accepts validated
 source snapshots, requires evidence for identity and continuity labels,
 preserves provenance at chunk level, and rolls back failed writes. Test replay,
 revision changes, and removal policy against a local database. Run Wikidata
-smoke tests separately from mocked tests. Future modules require explicit
-authorization and their own acceptance criteria.
+smoke tests separately from mocked tests. Module 3 must validate actual model
+input sizes before upload, preserve the SQLite corpus as authoritative, and
+refuse incompatible collection metadata. Keep cloud smoke tests separate
+from mocked tests. Future modules require explicit authorization and their
+own acceptance criteria.

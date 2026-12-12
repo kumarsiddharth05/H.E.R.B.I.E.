@@ -27,9 +27,9 @@
 ## Approved target
 
 React and TypeScript will call a Python/FastAPI backend. Native Python
-orchestration will coordinate conversation persistence in SQLite, Qdrant Cloud
+orchestration will coordinate conversation persistence in SQLite, Upstash Vector
 hybrid retrieval and provider-independent cloud generation. Hybrid search
-combines hosted all-MiniLM-L6-v2 dense embeddings and hosted BM25 sparse
+combines hosted text-embedding-3-small dense embeddings and hosted BM25 sparse
 retrieval using Reciprocal Rank Fusion and continuity-aware metadata filters.
 Model inference stays remote. Future retrieval and response layers must
 preserve the distinction between insufficient grounded evidence and technical
@@ -88,3 +88,60 @@ failure, and retain the provenance needed to display source citations.
 Module 2 reads approved Wikipedia data and requests only selected Wikidata
 metadata. It does not add retrieval, embeddings, vector storage or generation.
 The SQLite corpus is separate from the future conversation database.
+
+## Module 3 cloud indexing
+
+The primary store is the provisioned Upstash Vector hybrid index
+`herbie-knowledge` (AWS Ireland). The project configuration supplied for
+this index is 140,000 records, 20,000 daily requests, and 1 GB. The
+authenticated SDK verified both hosted models and the dense index's
+1,536 dimensions and COSINE similarity. The official SDK sends passage text
+to Upstash for both OpenAI text-embedding-3-small and BM25. It needs the
+Upstash REST credentials and no separate OpenAI key.
+[Hosted embedding models](https://upstash.com/docs/vector/features/embeddingmodels) ·
+[Index info](https://upstash.com/docs/vector/api/endpoints/info)
+
+Upstash documents a sequence length of 8,191 tokens and can truncate
+longer input. The primary adapter uses a conservative upper bound of
+8,191 UTF-8 bytes for ordinary byte-level tokenizer input. Each token
+consumes at least one byte, so the byte count is an upper bound and may
+reject some passages that would fit. Re-chunk an over-limit passage in
+SQLite before attempting sync. Metadata writes also enforce a 48 KB
+UTF-8 budget. The primary adapter never loads the MiniLM tokenizer.
+[Upsert data](https://upstash.com/docs/vector/api/endpoints/upsert-data)
+
+### Index ownership and synchronization
+
+- SQLite remains authoritative. Its durable corpus UUID binds the
+  primary adapter to the private `herbie-<UUID>` namespace in the
+  configured index. The sync verifies ownership and payload integrity
+  before mutating records. UUIDv5 IDs derived from chunk IDs are shared
+  across implementations.
+- The lightweight `VectorStore` protocol lets the planner compare a
+  paginated manifest and apply typed batches without provider-specific
+  models. Upstash stores text as data and provenance, continuity,
+  source and entity identifiers, hashes, and other record fields as
+  metadata. The adapter exposes hosted hybrid querying with metadata
+  filters for verification. Module 3 does not add a retrieval service.
+- Exact payload matches require no fetches, writes, or embedding calls
+  after reading index configuration and the manifest. Equal passage
+  hashes can reuse the stored dense and sparse vectors for changes to
+  provenance, revision or ownership of the passage within the corpus.
+  Replacement upserts finish before deletion of stale owned IDs.
+- SDK 0.8.1's HTTP transport is configured for request timeouts, sanitized
+  HTTP errors and bounded Retry-After handling. The adapter polls fetch
+  results after upserts and deletes, then compares the final namespace
+  manifest to the expected records. If visibility or a request fails,
+  rerun with the same SQLite database to reconcile. Stable point IDs
+  prevent duplicated records if an ambiguous write has to be retried.
+  The sync reserves the SQLite writer lock for one authoritative snapshot.
+- Optional Qdrant Managed Cloud support retains its 384-dimensional
+  cosine MiniLM slot and BM25 sparse IDF slot. It uses the published
+  tokenizer and 256-token guard only when selected. It verifies collection
+  metadata and requires acknowledged ordered writes. Its account
+  provisioning is blocked on payment verification, so its verification
+  remains offline and mocked.
+
+[Upstash metadata filtering](https://upstash.com/docs/vector/features/metadatafiltering) ·
+[Upstash range](https://upstash.com/docs/vector/api/endpoints/range) ·
+[Qdrant hosted inference](https://qdrant.tech/documentation/embeddings/qdrant-cloud-inference/)

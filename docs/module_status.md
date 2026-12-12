@@ -118,4 +118,41 @@ not establish coverage of comic issues, episodes, variants or article
 sections. Exact sitelinks were checked for four subjects. The remaining
 eight use source-bound IDs. The passage classifier uses a small explicit
 vocabulary, so unresolved results are expected and cross-media mentions
-can produce mixed labels. Hosted CI has not run. Module 3 has not begun.
+can produce mixed labels. Hosted CI has not run.
+
+## Module 3 — completed
+
+Upstash Vector is the primary adapter. Qdrant Managed Cloud remains optional
+and covered by mocked tests. Its live verification is blocked by mandatory
+payment verification. The provider-independent planner keeps SQLite
+authoritative and maintains the derived corpus namespace through incremental
+writes, stale-record deletion, and bounded visibility checks.
+
+### Resume and live verification
+
+The earlier attempt stopped while reading account information because the
+Python SDK does not expose the top-level index type. It had not reached
+upserts. Before resuming, the authenticated index reported zero leftover
+probe namespaces. The corrected two-record preflight verified 1,536 dense
+dimensions, COSINE, hosted text-embedding-3-small and BM25. A hybrid query
+returned both synthetic records. A metadata filter returned only its matching
+record. Individual deletion was confirmed, then both test records and their
+namespace were cleaned up.
+
+The original 36-chunk corpus passed the Upstash preflight with 384–1,096
+UTF-8 bytes per chunk against the conservative 8,191-byte guard. The
+credentialed initial sync wrote 36 points using 36 hosted embedding inputs.
+The immediate replay reported 36 unchanged points and zero embeddings,
+modifications or removals. All remote IDs, text, content hashes and
+provenance matched SQLite. A vector fetch verified both vector types on a
+corpus sample. In a fresh isolated synthetic corpus, a metadata-only update
+changed one record, reused one vector pair and requested zero new
+embeddings. Pruning deleted that record and the temporary namespace was
+cleaned up. The main corpus remained intact.
+
+### Local verification
+
+All 69 regression tests passed on Python 3.12.16. Ruff lint and formatting
+checks passed. The rebuilt package passed installed CLI offline preflight.
+The Qdrant MiniLM tokenizer is exercised only by the Qdrant adapter. CI
+is configured for both adapters. Hosted CI has not run. Module 4 has not begun.

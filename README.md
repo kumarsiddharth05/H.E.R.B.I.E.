@@ -1,8 +1,9 @@
 # H.E.R.B.I.E.
 
-H.E.R.B.I.E. acquires English Wikipedia article leads and normalizes them
-into provenance-preserving records for a Marvel Comics and MCU knowledge
-assistant. The Python distribution and import package are both `herbie`.
+H.E.R.B.I.E. acquires English Wikipedia article leads, normalizes them into
+provenance-preserving records and synchronizes a derived Upstash Vector index
+for a Marvel Comics and MCU knowledge assistant. The Python distribution
+and import package are both `herbie`.
 
 ## Install and verify
 
@@ -10,7 +11,7 @@ From the repository root in PowerShell with Python 3.12 installed:
 
 ```powershell
 py -3.12 -m venv .venv
-.venv/Scripts/python.exe -m pip install ".[dev]"
+.venv/Scripts/python.exe -m pip install ".[dev,qdrant]"
 .venv/Scripts/python.exe -m pytest
 .venv/Scripts/ruff.exe check .
 .venv/Scripts/ruff.exe format --check .
@@ -18,9 +19,8 @@ py -3.12 -m venv .venv
 
 On POSIX, create the environment with `python3.12 -m venv .venv` and use
 `.venv/bin/python`, `.venv/bin/ruff`, `.venv/bin/herbie-acquire`, and
-`.venv/bin/herbie-ingest`.
-Use `pip install .` for the runtime-only install. The runtime uses the Python
-standard library.
+`.venv/bin/herbie-ingest` and `.venv/bin/herbie-index`.
+Use `pip install .` to install without the testing and linting tools.
 
 ## Acquire from Wikipedia
 
@@ -72,6 +72,36 @@ Generated SQLite files under `data/` are ignored. The documented smoke
 corpus contains article leads with unknown section headings. See
 [architecture](docs/architecture.md) for record and provenance semantics.
 
+## Validate and index with Upstash Vector
+
+Use the provisioned hybrid index. Set `UPSTASH_VECTOR_REST_URL` and
+`UPSTASH_VECTOR_REST_TOKEN` in the process environment or in the ignored
+project-root `.env`. Process variables take precedence. The token needs read
+and write access for sync. Upstash provides both embeddings without a
+separate OpenAI key.
+
+```powershell
+.venv/Scripts/herbie-index.exe --db data/module2-smoke.sqlite --dry-run
+.venv/Scripts/herbie-index.exe --db data/module2-smoke.sqlite --dry-run --remote
+.venv/Scripts/herbie-index.exe --db data/module2-smoke.sqlite --sync
+.venv/Scripts/herbie-index.exe --db data/module2-smoke.sqlite --sync
+```
+
+Offline preview validates inputs without network calls or writes. Remote
+preview also reads the index configuration and current delta. Sync uses
+the corpus-owned namespace returned in the JSON report. An unchanged
+36-chunk replay reports `unchanged: 36` and zero embedding inputs, upserts
+and deletions. If a sync is interrupted, rerun it with the same SQLite
+database. Keep the database and its ownership ID together when moving or
+backing up the corpus. The cloud index receives approved passage text plus
+license and attribution metadata.
+
+For optional Qdrant Managed Cloud support, install `.[qdrant]`, set
+`HERBIE_QDRANT_URL`, `HERBIE_QDRANT_API_KEY`, and `HERBIE_QDRANT_COLLECTION`
+in the process environment, and pass `--provider qdrant` to the same CLI.
+The development install above includes both adapters so the full regression
+suite can run offline.
+
 ## Repository structure
 
 ```text
@@ -84,7 +114,7 @@ pyproject.toml                 Build, CLI, development dependencies and tools
 docs/architecture.md           Decisions, data flow and boundaries
 docs/module_status.md          Results, limitations and Module 2 recommendations
 docs/source_feasibility.md      Source policies, access evidence and decisions
-src/herbie/                    Acquisition and ingestion CLIs, source adapters, records
+src/herbie/                    Acquisition, ingestion and indexing CLIs and adapters
 tests/                         Deterministic tests and synthetic fixtures
 data/                          Seed titles and ignored local output
 ```
