@@ -69,6 +69,8 @@ async function stubApi(page: Page, v2 = false) {
         providers: [
           { id: "groq", available: true, qualification: "primary", cooldown_seconds: 0 },
           { id: "cloudflare", available: true, qualification: "manual_preview", cooldown_seconds: 0 },
+          { id: "sambanova", available: true, qualification: "qualified", cooldown_seconds: 0 },
+          { id: "inferbase", available: false, qualification: "blocked", cooldown_seconds: 0, reason: "Free route unverified." },
         ],
       } });
       return;
@@ -154,6 +156,26 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Compare the adaptations" }).click();
   await expect(page.getByLabel("Ask a Marvel question")).toHaveValue("Compare the adaptations");
+});
+
+test("switches qualified providers without replacing the conversation", async ({ page }) => {
+  const requests = await stubApi(page, true);
+  await page.goto("/");
+  const provider = page.getByLabel("Answer provider");
+  const composer = page.getByLabel("Ask a Marvel question");
+  await expect(provider.locator('option[value="inferbase"]')).toBeDisabled();
+  await provider.selectOption("cloudflare");
+  await composer.fill("Tell me about Thor");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(1);
+  const conversation = new URL(page.url()).searchParams.get("conversation");
+  await provider.selectOption("sambanova");
+  await composer.fill("What about his hammer?");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(2);
+  expect(requests[1]).toMatchObject({ provider: "sambanova", conversation_id: conversation });
+  await page.reload();
+  await expect(provider).toHaveValue("sambanova");
 });
 
 test("a legacy V2 greeting with no disambiguation choices has no clarification badge", async ({ page }) => {

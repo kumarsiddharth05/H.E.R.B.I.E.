@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "./Icon";
+import { isProvider, providerNames } from "./api";
 import { BrandMark, SourceList, TranscriptMessage, type SourceSelection } from "./Transcript";
 import { conversationTitle, useWorkspace } from "./useWorkspace";
 import styles from "./workspace.module.css";
@@ -194,14 +195,16 @@ export function App() {
               maxLength={18} disabled={busy} value={universe} onChange={event => setUniverse(event.target.value)} />}
             {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
               <select aria-label="Answer provider" disabled={busy} value={ws.provider}
-                onChange={event => ws.setProvider(event.target.value === "cloudflare" ? "cloudflare" : "groq")}>
+                aria-describedby={ws.providerOption?.reason ? "provider-state" : undefined}
+                onChange={event => { if (isProvider(event.target.value)) ws.setProvider(event.target.value); }}>
                 {ws.capabilities.providers.map(option => <option key={option.id} value={option.id}
-                  disabled={!option.available}>{option.id === "groq" ? "Groq" : "Cloudflare (preview)"}{!option.available ? " · unavailable" : ""}</option>)}
+                  disabled={!option.available} title={option.reason}>{option.label || providerNames[option.id]}{!option.available ? " · unavailable" : option.qualification === "manual_preview" ? " (preview)" : ""}</option>)}
               </select><Icon name="chevron" size={14} />
             </div>}
             </div>
-            <button className={styles.send} aria-label="Send question" type="submit" disabled={busy || !ws.draft.trim()}><Icon name="send" size={20} /></button>
+            <button className={styles.send} aria-label="Send question" type="submit" disabled={busy || !ws.draft.trim() || ws.providerOption?.available === false}><Icon name="send" size={20} /></button>
           </div>
+          {ws.providerOption?.reason && !ws.providerOption.available && <small id="provider-state">{ws.providerOption.reason}</small>}
         </form>
       </div>
     </section>

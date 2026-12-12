@@ -22,10 +22,20 @@ export interface Citation {
   attribution_url: string | null;
 }
 
-export type Provider = "groq" | "cloudflare";
+export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud";
 export interface Capabilities {
   engine: "v1" | "v2";
-  providers: { id: Provider; available: boolean; qualification: "primary" | "manual_preview"; cooldown_seconds: number }[];
+  providers: {
+    id: Provider; available: boolean; label?: string; reason?: string;
+    qualification: "primary" | "manual_preview" | "qualified" | "blocked" | "rejected";
+    cooldown_seconds: number;
+  }[];
+}
+export const providerNames: Record<Provider, string> = {
+  groq: "Groq", cloudflare: "Cloudflare", sambanova: "SambaNova", inferbase: "Inferbase", ovhcloud: "OVHcloud",
+};
+export function isProvider(value: string | null): value is Provider {
+  return value !== null && Object.hasOwn(providerNames, value);
 }
 export interface Segment {
   text: string;

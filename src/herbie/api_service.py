@@ -25,9 +25,10 @@ from herbie.api_models import (
 from herbie.assistant_response import AssistantResponse
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
-from herbie.llm_config import DEFAULT_MODELS, configured_targets, environment
-from herbie.llm_providers import CLOUDFLARE_GPT_OSS
+from herbie.llm import Target
+from herbie.llm_config import configured_targets, environment
 from herbie.model_first import ProviderBudget, TurnFailure, converse
+from herbie.provider_registry import ROUTES, qualification, v2_environment
 from herbie.query_resolution import registry
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
@@ -94,6 +95,7 @@ class ApiService:
         self.conversations = ConversationStore(settings.conversation_db)
         self.model_budget = ProviderBudget()
         self.diagnostics_lock = Lock()
+        self.provider_observations: dict[str, dict] = {}
 
     def readiness(self, deadline: Deadline) -> ReadinessResponse:
         conversation = knowledge = inference = "unavailable"
@@ -113,10 +115,13 @@ class ApiService:
             pass
         try:
             with httpx.Client(follow_redirects=False) as client:
-                if any(
-                    target.adapter is not None
-                    for target in qualified_targets(client, environment())
-                ):
+                env = environment()
+                targets = (
+                    (self.model_target(client, env, provider) for provider in ROUTES)
+                    if self.settings.engine == "v2"
+                    else qualified_targets(client, env)
+                )
+                if any(target.adapter is not None for target in targets):
                     inference = "ready"
         except ValueError:
             pass
@@ -146,22 +151,108 @@ class ApiService:
 
     @staticmethod
     def model_target(client: httpx.Client, env: dict[str, str], provider: ProviderName):
-        model = DEFAULT_MODELS["groq"] if provider == "groq" else CLOUDFLARE_GPT_OSS
-        return configured_targets(client, env, provider=provider, model=model, fallback=False)[0]
+        route = ROUTES[provider]
+        evidence = qualification(env, provider)
+        if not route.integrated or (
+            provider != "cloudflare" and not (evidence and evidence.qualified)
+        ):
+            return Target(provider, route.model, configuration_issue=route.reason)
+        return configured_targets(
+            client,
+            v2_environment(env, provider),
+            provider=provider,
+            model=route.model,
+            fallback=False,
+        )[0]
 
     def capabilities(self) -> Capabilities:
         result = Capabilities(engine=self.settings.engine)
         if self.settings.engine == "v2":
             env = environment()
             with httpx.Client(follow_redirects=False) as client:
-                for provider in ("groq", "cloudflare"):
+                for provider, route in ROUTES.items():
                     target = self.model_target(client, env, provider)
+                    evidence = qualification(env, provider)
+                    cooldown = self.model_budget.cooldown(provider)
+                    with self.diagnostics_lock:
+                        seen = self.provider_observations.get(provider, {}).copy()
+                    configured = (
+                        any(env.get(key) for key in route.keys)
+                        if provider == "groq"
+                        else all(env.get(key) for key in route.keys)
+                    )
+                    state = (
+                        "manual_preview"
+                        if provider == "cloudflare"
+                        else (
+                            "qualified"
+                            if evidence and evidence.qualified
+                            else "rejected"
+                            if provider == "ovhcloud"
+                            else "blocked"
+                        )
+                    )
+                    failure = seen.get("failure", evidence.failure if evidence else None)
+                    ready = target.adapter is not None
+                    if cooldown:
+                        availability = "quota_limited"
+                        reason = "Provider cooldown is active."
+                    elif failure in {"authentication", "billing", "model_unavailable"}:
+                        availability = failure
+                        reason = {
+                            "authentication": "The last check rejected this credential.",
+                            "billing": "The provider reported a billing restriction.",
+                            "model_unavailable": "The provider did not offer the exact model.",
+                        }[failure]
+                    elif ready and failure in {"unavailable", "timeout", "connection"}:
+                        availability = "temporarily_unavailable"
+                        reason = "The most recent attempt failed. You may retry or switch manually."
+                    else:
+                        availability = (
+                            "ready"
+                            if ready
+                            else "qualification_pending"
+                            if configured
+                            else "not_configured"
+                        )
+                        reason = target.configuration_issue or ""
                     result.providers.append(
                         ProviderOption(
                             id=provider,
-                            available=target.adapter is not None,
-                            qualification="primary" if provider == "groq" else "manual_preview",
-                            cooldown_seconds=self.model_budget.cooldown(provider),
+                            label=route.label,
+                            model=route.model,
+                            available=ready
+                            and cooldown == 0
+                            and failure
+                            not in {
+                                "authentication",
+                                "billing",
+                                "model_unavailable",
+                            },
+                            availability_state=availability,
+                            configured=configured,
+                            qualification=state,
+                            cooldown_seconds=cooldown,
+                            authenticated=evidence.authenticated if evidence else None,
+                            model_available=evidence.model_available if evidence else None,
+                            free_confirmed=f"{provider}:{route.model}"
+                            in {
+                                entry.strip()
+                                for entry in env.get("HERBIE_LLM_FREE_TARGETS", "").split(",")
+                            }
+                            and (
+                                provider == "cloudflare"
+                                or bool(evidence and evidence.free_confirmed)
+                            ),
+                            structured_routing=evidence.decide if evidence else None,
+                            natural_language=evidence.compose if evidence else None,
+                            reasoning_efforts=route.reasoning,
+                            quota_headers=seen.get("quota_headers", {}),
+                            last_latency_ms=seen.get(
+                                "latency_ms", evidence.latency_ms if evidence else None
+                            ),
+                            last_failure=failure,
+                            reason=reason,
                         )
                     )
         return result
@@ -202,6 +293,14 @@ class ApiService:
             path = self.settings.conversation_db.with_suffix(".v2-diagnostics.jsonl")
             try:
                 with self.diagnostics_lock:
+                    observed = self.provider_observations.setdefault(provider, {})
+                    if metadata.get("provider_http_status") is not None:
+                        observed.update(
+                            latency_ms=metadata.get("latency_ms"),
+                            quota_headers=metadata.get("quota_headers", {}),
+                        )
+                    if phase == "turn":
+                        observed["failure"] = None if outcome == "ok" else outcome
                     path.parent.mkdir(parents=True, exist_ok=True)
                     if path.exists() and path.stat().st_size >= 256 * 1024:
                         path.replace(path.with_suffix(".jsonl.1"))
@@ -212,6 +311,13 @@ class ApiService:
 
         with httpx.Client(follow_redirects=False) as client:
             target = self.model_target(client, environment(), provider)
+            if target.adapter is None:
+                event("turn", "configuration")
+                raise ApiError(
+                    503,
+                    "provider_configuration",
+                    target.configuration_issue or "The selected provider is not configured.",
+                )
             try:
                 answer, response = converse(
                     request.message,

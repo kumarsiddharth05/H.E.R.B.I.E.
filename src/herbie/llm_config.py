@@ -10,11 +10,13 @@ from dotenv import dotenv_values
 from herbie.llm import Target
 from herbie.llm_providers import (
     CLOUDFLARE_GPT_OSS,
+    SAMBANOVA_GPT_OSS,
     CloudflareProvider,
     GeminiProvider,
     GroqProvider,
     NvidiaNimProvider,
     OpenRouterProvider,
+    SambaNovaProvider,
     excluded_model,
 )
 
@@ -24,6 +26,7 @@ ADAPTERS = {
     "openrouter": (OpenRouterProvider, "OPENROUTER_API_KEY"),
     "nvidia": (NvidiaNimProvider, "NVIDIA_API_KEY"),
     "cloudflare": (CloudflareProvider, "CLOUDFLARE_API_TOKEN"),
+    "sambanova": (SambaNovaProvider, "SAMBANOVA_API_KEY"),
 }
 DEFAULT_MODELS = {
     "groq": "openai/gpt-oss-120b",
@@ -61,12 +64,14 @@ def configured_targets(
     for name in destination:
         if name not in ADAPTERS:
             raise ValueError("unsupported provider in LLM selection or priority list")
-        if name == "cloudflare" and name != primary:
+        if name in {"cloudflare", "sambanova"} and name != primary:
             continue
         adapter, key_name = ADAPTERS[name]
         default_model = (
             env.get("CLOUDFLARE_LLM_MODEL", CLOUDFLARE_GPT_OSS)
             if name == "cloudflare"
+            else SAMBANOVA_GPT_OSS
+            if name == "sambanova"
             else DEFAULT_MODELS.get(name, "")
         )
         selection = (
@@ -81,6 +86,8 @@ def configured_targets(
             issue = f"Set HERBIE_{name.upper()}_MODEL to an explicit model ID"
         elif name == "cloudflare" and selection != CLOUDFLARE_GPT_OSS:
             issue = "Cloudflare requires the exact Workers AI GPT-OSS 120B model ID"
+        elif name == "sambanova" and selection != SAMBANOVA_GPT_OSS:
+            issue = "SambaNova requires the exact GPT-OSS 120B model ID"
         elif name == "cloudflare" and not re.fullmatch(r"[0-9a-fA-F]{32}", account):
             issue = "CLOUDFLARE_ACCOUNT_ID is missing or invalid"
         elif name != "cloudflare" and not re.fullmatch(

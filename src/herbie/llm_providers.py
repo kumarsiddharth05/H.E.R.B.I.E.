@@ -13,6 +13,7 @@ from herbie.llm import GenerationRequest, LLMError, ProviderResponse, Usage, mes
 NIM_LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
 NIM_SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 OPENROUTER_ULTRA = "nvidia/nemotron-3-ultra-550b-a55b:free"
+SAMBANOVA_GPT_OSS = "gpt-oss-120b"
 CLOUDFLARE_GPT_OSS = "@cf/openai/gpt-oss-120b"
 
 
@@ -78,6 +79,15 @@ def post(client: httpx.Client, url: str, headers: dict, body: dict, timeout: flo
     return response, dictionary(payload)
 
 
+def quota_headers(response: httpx.Response) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in response.headers.items()
+        if (key.startswith("x-ratelimit-") or key == "retry-after")
+        and re.fullmatch(r"[0-9dhms.:-]{1,48}", value)
+    }
+
+
 def error_for_status(
     response: httpx.Response,
     *,
@@ -111,6 +121,7 @@ def error_for_status(
         retry_after=retry_after,
         usage=usage,
         serving_provider=serving_provider,
+        diagnostics={"quota_headers": quota_headers(response), "provider_http_status": status},
     )
 
 
@@ -219,6 +230,7 @@ def chat_response(
             dictionary(raw.get("completion_tokens_details")).get("reasoning_tokens")
         ),
         "provider_http_status": response.status_code,
+        "quota_headers": quota_headers(response),
     }
     partial = allow_partial_text and reason in ("length", "MAX_TOKENS") and bool(content)
     if (reason != "stop" and not partial) or not content:
@@ -266,6 +278,53 @@ class GroqProvider:
             wait=wait,
             allow_partial_text=request.mode == "text" and request.allow_partial_text,
         )
+
+
+class SambaNovaProvider:
+    def __init__(self, client: httpx.Client, key: str):
+        self.client = client
+        self._key = key
+
+    def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
+        if model != SAMBANOVA_GPT_OSS:
+            raise LLMError("invalid_request", "Select the exact SambaNova model", sent=False)
+        body = chat_body(model, request, "max_tokens")
+        if request.reasoning_effort is not None:
+            body["reasoning_effort"] = request.reasoning_effort
+        if request.mode == "native":
+            # SambaNova accepts JSON Schema. Local validation remains authoritative.
+            body["response_format"]["json_schema"].pop("strict")
+        elif request.mode == "prompt":
+            body["response_format"] = {"type": "json_object"}
+        response, payload = post(
+            self.client,
+            "https://api.sambanova.ai/v1/chat/completions",
+            {"Authorization": f"Bearer {self._key}"},
+            body,
+            request.timeout,
+        )
+        wait = seconds(response.headers.get("Retry-After"))
+        if wait is None and response.status_code == 429:
+            resets = [
+                duration(response.headers.get(f"x-ratelimit-reset-requests{suffix}"))
+                for suffix in ("", "-day")
+                if response.headers.get(f"x-ratelimit-remaining-requests{suffix}") == "0"
+            ]
+            wait = max((reset for reset in resets if reset is not None), default=None)
+        result = chat_response(
+            response,
+            payload,
+            wait=wait,
+            allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
+        if result.reported_model is not None and result.reported_model != model:
+            raise LLMError(
+                "invalid_response",
+                "SambaNova reported a different model",
+                usage=result.usage,
+                diagnostics=result.diagnostics,
+            )
+        return result
 
 
 class OpenRouterProvider:

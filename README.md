@@ -11,7 +11,10 @@ HERBIE_LLM_FREE_TARGETS=groq:openai/gpt-oss-120b,cloudflare:@cf/openai/gpt-oss-1
 ```
 
 Run `npm run dev:v2` and open [the local workspace](http://127.0.0.1:5173).
-Use the composer’s provider selector to choose Groq or the Cloudflare preview.
+Use the composer’s provider selector to choose an available route. Cloudflare
+retains its manual preview. Groq and SambaNova require a successful local V2
+qualification for the current key. The selector explains blocked candidates.
+See the [V2 provider report](docs/v2_provider_qualification.md).
 If the allowlist is unset, you can inspect the workspace and saved chats.
 Sending a V2 turn requires a configured hosted provider. For a backend-only
 startup, run `npm run backend:v2`. The existing `npm run dev` workflow keeps V1

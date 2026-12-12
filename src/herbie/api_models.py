@@ -10,6 +10,7 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 from herbie.assistant_response import AssistantResponse
 from herbie.conversation import TITLE_LIMIT
 from herbie.llm_config import environment
+from herbie.provider_registry import ProviderName
 from herbie.query_resolution import continuity, normalize
 
 
@@ -96,14 +97,25 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
-ProviderName = Literal["groq", "cloudflare"]
-
-
 class ProviderOption(BaseModel):
     id: ProviderName
     available: bool
-    qualification: Literal["primary", "manual_preview"]
+    qualification: Literal["primary", "manual_preview", "qualified", "blocked", "rejected"]
     cooldown_seconds: int
+    label: str = ""
+    model: str = ""
+    configured: bool = False
+    availability_state: str = "unverified"
+    authenticated: bool | None = None
+    model_available: bool | None = None
+    free_confirmed: bool = False
+    structured_routing: bool | None = None
+    natural_language: bool | None = None
+    reasoning_efforts: tuple[str, ...] = ()
+    quota_headers: dict[str, str] = Field(default_factory=dict)
+    last_latency_ms: float | None = None
+    last_failure: str | None = None
+    reason: str = ""
 
 
 class Capabilities(BaseModel):

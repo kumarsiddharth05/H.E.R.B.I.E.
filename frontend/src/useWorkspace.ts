@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, describeError, type Capabilities, type Conversation, type Message, type Provider } from "./api";
+import { ApiError, api, describeError, isProvider, type Capabilities, type Conversation, type Message, type Provider } from "./api";
 
 type Work = "opening" | "sending" | "saving" | "history";
 export const conversationTitle = (conversation: Conversation | null) => conversation?.title ?? "New conversation";
@@ -15,12 +15,15 @@ export function useWorkspace() {
   const [draft, setDraft] = useState("");
   const [scope, setScope] = useState("");
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [provider, setProvider] = useState<Provider>(() =>
-    localStorage.getItem("herbie-v2-provider") === "cloudflare" ? "cloudflare" : "groq");
+  const [provider, setProvider] = useState<Provider>(() => {
+    const saved = localStorage.getItem("herbie-v2-provider");
+    return isProvider(saved) ? saved : "groq";
+  });
   useEffect(() => {
     localStorage.setItem("herbie-v2-provider", provider);
   }, [provider]);
   const [pending, setPending] = useState("");
+  const providerOption = capabilities?.providers.find(option => option.id === provider);
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -76,6 +79,13 @@ export function useWorkspace() {
     });
   }, []);
 
+  useEffect(() => {
+    const seconds = providerOption?.cooldown_seconds;
+    if (!seconds) return;
+    const timer = window.setTimeout(() => void api.capabilities().then(setCapabilities).catch(() => {}), Math.min(seconds + 1, 60) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [providerOption]);
+
   function clearDraft() {
     setDraft("");
     setScope("");
@@ -99,7 +109,7 @@ export function useWorkspace() {
 
   async function send(customUniverse: string) {
     const question = draft.trim();
-    if (!question || operation.current) return;
+    if (!question || operation.current || providerOption?.available === false) return;
     const continuity = scope === "universe" ? customUniverse.trim() : scope;
     if (scope === "universe" && !/^Earth[\s\-–—‑]*[0-9]{1,7}[A-Za-z]?$/i.test(continuity)) {
       setNotice("Enter a universe such as Earth-616.");
@@ -125,6 +135,9 @@ export function useWorkspace() {
         await read(id);
         await refreshList();
       } catch (error) {
+        if (error instanceof ApiError && error.status === 429 && capabilities?.engine === "v2") {
+          void api.capabilities().then(setCapabilities).catch(() => {});
+        }
         if (id && (!(error instanceof ApiError) || [409, 504].includes(error.status))) {
           await read(id).catch(() => {});
         }
@@ -180,7 +193,7 @@ export function useWorkspace() {
 
   return {
     list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
-    setDraft, setScope, capabilities, provider, setProvider, start, open, send, rename, remove, older,
+    setDraft, setScope, capabilities, provider, providerOption, setProvider, start, open, send, rename, remove, older,
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
     refreshHistory: () => run("history", () => refreshList()),
   };
