@@ -1,5 +1,15 @@
 # H.E.R.B.I.E. architecture
 
+## V2 conversation preview
+
+`HERBIE_ENGINE` selects the chat engine at startup. V1 is the default.
+V2 uses native schema-based model decisions, bounded read-only retrieval
+and segment-level verification. It shares the API, provider adapters,
+SQLite transactions and current Upstash index with V1. Source metadata
+always comes from retrieval. Saved V2 segments identify a paragraph as
+sourced, general, speculative or conversational. The free-model allowlist
+and provider selection remain server-owned. See [V2 design and verification](model_first_preview.md).
+
 ## Module 1 decisions
 
 - The CLI reads an explicit title list and fetches plain-text introductions

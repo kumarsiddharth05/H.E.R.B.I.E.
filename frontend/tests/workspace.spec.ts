@@ -37,7 +37,7 @@ function turn(id: string, question: string, text: string, metadata: AssistantRes
   ];
 }
 
-async function stubApi(page: Page) {
+async function stubApi(page: Page, v2 = false) {
   let conversations = structuredClone<Conversation[]>(threads);
   const transcripts = new Map<string, Message[]>([
     ["thor", turn("thor", "What is Thor’s hammer called in Marvel Comics?", "In Marvel Comics, Thor wields the enchanted hammer Mjolnir. The sources identify the hammer by name.", answer)],
@@ -55,6 +55,16 @@ async function stubApi(page: Page) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
+    if (path === "/api/v1/capabilities" && v2) {
+      await route.fulfill({ json: {
+        engine: "v2",
+        providers: [
+          { id: "groq", available: true, qualification: "primary", cooldown_seconds: 0 },
+          { id: "cloudflare", available: true, qualification: "manual_preview", cooldown_seconds: 0 },
+        ],
+      } });
+      return;
+    }
     if (path === "/api/v1/chat") {
       const payload = request.postDataJSON();
       chat.push(payload);
@@ -67,8 +77,17 @@ async function stubApi(page: Page) {
       const metadata: AssistantResponse = payload.message === "Who is he?" ? {
         ...answer, status: "clarification_needed", abstained: true, continuity: null,
         clarification: "Which character are you referring to?", claims: [], citations: [],
-      } : answer;
+      } : { ...answer };
       const text = metadata.clarification ?? "Thor wields a hammer called Mjolnir.";
+      if (v2) metadata.v2 = {
+        provider: payload.provider,
+        retrieval_unavailable: false,
+        followups: ["Compare the adaptations"],
+        segments: [
+          { text, basis: "sourced", refs: ["E1"], continuity: "marvel_comics" },
+          { text: "Let’s explore what the hammer represents.", basis: "general", refs: [], continuity: null },
+        ],
+      };
       const [user, assistant] = turn(`${conversation.id}-${answers.length}`, payload.message, text, metadata, answers.length + 1);
       transcripts.set(conversation.id, [...answers, user, assistant]);
       conversation.revision += 1;
@@ -105,6 +124,23 @@ async function stubApi(page: Page) {
   });
   return chat;
 }
+
+test("V2 persists segments and selects a provider explicitly", async ({ page }) => {
+  const requests = await stubApi(page, true);
+  await page.goto("/");
+  await page.getByLabel("Answer provider").selectOption("cloudflare");
+  await page.getByLabel("Ask a Marvel question").fill("Tell me about Thor");
+  await page.getByRole("button", { name: "Send question" }).click();
+  await expect(page.getByText("General knowledge · unverified")).toBeVisible();
+  expect(requests[0]).toMatchObject({ provider: "cloudflare" });
+  await page.reload();
+  await expect(page.getByText("General knowledge · unverified")).toBeVisible();
+  await page.getByRole("button", { name: "Inspect source 1", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Compare the adaptations" }).click();
+  await expect(page.getByLabel("Ask a Marvel question")).toHaveValue("Compare the adaptations");
+});
 
 async function capture(page: Page, file: string) {
   const output = process.env.HERBIE_SCREENSHOT_DIR;

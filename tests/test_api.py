@@ -121,6 +121,7 @@ def test_health_and_openapi(client):
         "/health",
         "/ready",
         "/api/v1/chat",
+        "/api/v1/capabilities",
         "/api/v1/conversations",
         "/api/v1/conversations/{id}",
     }

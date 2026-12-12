@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException
 
 from herbie.api_models import (
     ApiSettings,
+    Capabilities,
     ChatRequest,
     ChatResponse,
     ConversationCreate,
@@ -110,11 +111,13 @@ def create_app(
         allow_origins=list(settings.cors_origins),
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
+        expose_headers=["Retry-After"],
     )
 
     @app.exception_handler(ApiError)
     async def service_error(_request: Request, exc: ApiError) -> JSONResponse:
-        return _error(exc.status, exc.code, exc.message)
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        return _error(exc.status, exc.code, exc.message, headers=headers)
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -165,6 +168,11 @@ def create_app(
         if result.status != "ready":
             response.status_code = 503
         return result
+
+    @app.get("/api/v1/capabilities", response_model=Capabilities, tags=["chat"])
+    def capabilities() -> Capabilities:
+        """Report the active engine and locally configured provider options."""
+        return service.capabilities()
 
     @app.post(
         "/api/v1/chat",

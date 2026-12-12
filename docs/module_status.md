@@ -1,5 +1,13 @@
 # Module status
 
+## V2 model-first preview
+
+The opt-in V2 workspace, API and conversation path are implemented. V1 remains
+the default at the engine boundary. Four Venom-related articles and four
+Wikidata records were staged separately. Live V2 conversational quality,
+semantic grounding, quota behavior and hosted topic-pack retrieval remain
+pending. See [preview verification](model_first_preview.md).
+
 ## Module 1 — completed
 
 Implemented the repository foundation, source feasibility review, and

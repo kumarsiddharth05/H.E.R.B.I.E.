@@ -27,6 +27,7 @@ class CitationResponse(BaseModel):
     license_url: str | None
     attribution: str | None
     attribution_url: str | None
+    chunk_id: str | None = None
 
 
 class ClaimResponse(BaseModel):
@@ -37,7 +38,32 @@ class ClaimResponse(BaseModel):
     refs: tuple[str, ...]
 
 
+class Segment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+    basis: Literal["sourced", "general", "speculation", "conversation"]
+    refs: tuple[str, ...]
+    continuity: str | None
+
+
+class V2Details(BaseModel):
+    schema_version: Literal[2] = 2
+    segments: list[Segment]
+    gaps: list[str]
+    followups: list[str]
+    focus: str | None
+    coverage: Literal["conversation", "referenced", "mixed", "unverified"]
+    provider: str
+    model: str | None
+    intent: str
+    searches: list[str]
+    inference_calls: int
+    total_tokens: int | None
+    retrieval_unavailable: bool
+
+
 ChatStatus = Literal[
+    "conversation",
     "supported",
     "partial",
     "insufficient",
@@ -57,6 +83,7 @@ class AssistantResponse(BaseModel):
     claims: list[ClaimResponse] = Field(default_factory=list)
     citations: list[CitationResponse] = Field(default_factory=list)
     unanswered: tuple[str, ...] = ()
+    v2: V2Details | None = None
 
     @classmethod
     def from_rag(cls, rag: RagResult) -> "AssistantResponse":

@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend\" \"npm:frontend\"",
+    "dev:v2": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:v2\" \"npm:frontend\"",
+    "backend:v2": "node scripts/python.mjs -m herbie.local_api --engine v2",
     "dev:offline": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:offline\" \"npm:frontend\"",
     "backend": "node scripts/python.mjs -m herbie.local_api --use-verified-groq",
     "backend:offline": "node scripts/python.mjs -m herbie.local_api --offline",

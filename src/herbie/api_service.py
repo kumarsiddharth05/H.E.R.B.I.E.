@@ -1,6 +1,7 @@
 """Adapt grounded agent results to the public API without exposing traces or credentials."""
 
 import sqlite3
+from contextlib import contextmanager
 from threading import Event
 from time import monotonic
 
@@ -10,15 +11,20 @@ from herbie.agent import DEFAULT_LIMITS
 from herbie.agent_runtime import cloud_answer, qualified_targets
 from herbie.api_models import (
     ApiSettings,
+    Capabilities,
     ChatRequest,
     ChatResponse,
+    ProviderName,
+    ProviderOption,
     ReadinessChecks,
     ReadinessResponse,
 )
 from herbie.assistant_response import AssistantResponse
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
-from herbie.llm_config import environment
+from herbie.llm_config import DEFAULT_MODELS, configured_targets, environment
+from herbie.llm_providers import CLOUDFLARE_GPT_OSS
+from herbie.model_first import ProviderBudget, TurnFailure, converse
 from herbie.query_resolution import registry
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
@@ -27,7 +33,8 @@ from herbie.vector_store import CloudError
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
+        self.retry_after = retry_after
         self.status = status
         self.code = code
         self.message = message
@@ -82,6 +89,7 @@ class ApiService:
     def __init__(self, settings: ApiSettings):
         self.settings = settings
         self.conversations = ConversationStore(settings.conversation_db)
+        self.model_budget = ProviderBudget()
 
     def readiness(self, deadline: Deadline) -> ReadinessResponse:
         conversation = knowledge = inference = "unavailable"
@@ -132,7 +140,122 @@ class ApiService:
             checks=checks,
         )
 
+    @staticmethod
+    def model_target(client: httpx.Client, env: dict[str, str], provider: ProviderName):
+        model = DEFAULT_MODELS["groq"] if provider == "groq" else CLOUDFLARE_GPT_OSS
+        return configured_targets(client, env, provider=provider, model=model, fallback=False)[0]
+
+    def capabilities(self) -> Capabilities:
+        result = Capabilities(engine=self.settings.engine)
+        if self.settings.engine == "v2":
+            env = environment()
+            with httpx.Client(follow_redirects=False) as client:
+                for provider in ("groq", "cloudflare"):
+                    target = self.model_target(client, env, provider)
+                    result.providers.append(
+                        ProviderOption(
+                            id=provider,
+                            available=target.adapter is not None,
+                            qualification="primary" if provider == "groq" else "manual_preview",
+                            cooldown_seconds=self.model_budget.cooldown(provider),
+                        )
+                    )
+        return result
+
+    def _model_chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
+        snapshot, messages = None, []
+        if request.conversation_id is not None:
+            snapshot, messages = self.conversations.read(str(request.conversation_id), limit=6)
+        try:
+            owner, names = registry(self.settings.knowledge_db)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            owner, names = None, {}
+
+        @contextmanager
+        def reader():
+            if not owner:
+                raise CloudError("No indexed knowledge corpus")
+            with connect(
+                min(self.settings.upstream_timeout, deadline.remaining()),
+                check_active=deadline.remaining,
+            ) as vector_client:
+                store = UpstashIndex(vector_client, retries=0)
+                store.ensure_collection(owner, create=False)
+                yield store
+
+        provider = request.provider or "groq"
+        with httpx.Client(follow_redirects=False) as client:
+            target = self.model_target(client, environment(), provider)
+            try:
+                answer, response = converse(
+                    request.message,
+                    request.continuity,
+                    messages,
+                    names,
+                    reader,
+                    target,
+                    self.model_budget,
+                    deadline.remaining,
+                    self.settings.upstream_timeout,
+                )
+            except TurnFailure as exc:
+                if exc.code == "rate_limit":
+                    raise ApiError(
+                        429,
+                        "provider_rate_limit",
+                        "The selected provider is busy or has reached its quota.",
+                        exc.retry_after,
+                    ) from None
+                if exc.code == "timeout":
+                    raise ApiError(
+                        504, "provider_timeout", "The selected provider timed out."
+                    ) from None
+                if exc.code in {
+                    "authentication",
+                    "billing",
+                    "configuration",
+                    "connection",
+                    "unavailable",
+                    "model_unavailable",
+                }:
+                    raise ApiError(
+                        503,
+                        "provider_unavailable",
+                        "The selected inference provider is unavailable.",
+                    ) from None
+                raise ApiError(
+                    502,
+                    "generation_failed",
+                    "The provider did not return a valid turn.",
+                ) from None
+        deadline.remaining()
+        result = ChatResponse(answer=answer, **response.model_dump())
+        if snapshot is not None:
+            user, assistant = self.conversations.append_turn(
+                snapshot,
+                question=request.message,
+                effective_query=request.message,
+                continuity=request.continuity,
+                answer=answer,
+                status=response.status,
+                response_json=response.model_dump_json(),
+                check_active=deadline.remaining,
+            )
+            result = ChatResponse.model_validate(
+                {
+                    **result.model_dump(),
+                    "conversation_id": snapshot.id,
+                    "user_message_id": user.id,
+                    "assistant_message_id": assistant.id,
+                }
+            )
+        return result
+
     def chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
+        if self.settings.engine == "v2":
+            return self._model_chat(request, deadline)
+        if request.provider is not None:
+            raise ApiError(422, "unsupported_provider_selection", "Select a provider in V2 mode.")
         try:
             owner, names = registry(self.settings.knowledge_db)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):

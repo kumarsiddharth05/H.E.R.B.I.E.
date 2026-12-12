@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, describeError, type Conversation, type Message } from "./api";
+import { ApiError, api, describeError, type Capabilities, type Conversation, type Message, type Provider } from "./api";
 
 type Work = "opening" | "sending" | "saving" | "history";
 export const conversationTitle = (conversation: Conversation | null) => conversation?.title ?? "New conversation";
@@ -14,6 +14,8 @@ export function useWorkspace() {
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
   const [scope, setScope] = useState("");
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [provider, setProvider] = useState<Provider>("groq");
   const [pending, setPending] = useState("");
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -55,6 +57,7 @@ export function useWorkspace() {
   }
 
   useEffect(() => {
+    void api.capabilities().then(setCapabilities).catch(() => {});
     void run("opening", async () => {
       await refreshList();
       const selected = new URLSearchParams(location.search).get("conversation");
@@ -112,7 +115,7 @@ export function useWorkspace() {
           selectConversation(created);
           setList(old => [created, ...old]);
         }
-        await api.chat(id, question, continuity || null);
+        await api.chat(id, question, continuity || null, capabilities?.engine === "v2" ? provider : undefined);
         setDraft("");
         // The server returns the same metadata on read, including after a reload.
         await read(id);
@@ -173,7 +176,7 @@ export function useWorkspace() {
 
   return {
     list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
-    setDraft, setScope, start, open, send, rename, remove, older,
+    setDraft, setScope, capabilities, provider, setProvider, start, open, send, rename, remove, older,
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
     refreshHistory: () => run("history", () => refreshList()),
   };

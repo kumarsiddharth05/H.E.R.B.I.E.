@@ -14,6 +14,7 @@ from herbie.query_resolution import continuity, normalize
 
 
 class ApiSettings(BaseModel):
+    engine: Literal["v1", "v2"] = "v1"
     knowledge_db: Path = Path("data/knowledge.sqlite")
     conversation_db: Path = Path("data/conversations.sqlite")
     cors_origins: tuple[str, ...] = ()
@@ -50,6 +51,7 @@ class ApiSettings(BaseModel):
     def from_environment(cls):
         env = environment()
         defaults = {
+            "engine": ("HERBIE_ENGINE", "v1"),
             "knowledge_db": ("HERBIE_API_KNOWLEDGE_DB", "data/knowledge.sqlite"),
             "conversation_db": ("HERBIE_API_CONVERSATION_DB", "data/conversations.sqlite"),
             "cors_origins": ("HERBIE_API_CORS_ORIGINS", ""),
@@ -94,12 +96,28 @@ class ErrorResponse(BaseModel):
     error: ErrorDetail
 
 
+ProviderName = Literal["groq", "cloudflare"]
+
+
+class ProviderOption(BaseModel):
+    id: ProviderName
+    available: bool
+    qualification: Literal["primary", "manual_preview"]
+    cooldown_seconds: int
+
+
+class Capabilities(BaseModel):
+    engine: Literal["v1", "v2"]
+    providers: list[ProviderOption] = Field(default_factory=list)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: str = Field(min_length=1, max_length=8191, examples=["What does Thor carry?"])
     conversation_id: UUID4 | None = Field(default=None, description="Omit for a stateless turn.")
     continuity: str | None = Field(default=None, max_length=32, examples=["mcu", "Earth-616"])
+    provider: ProviderName | None = None
 
     @field_validator("message")
     @classmethod

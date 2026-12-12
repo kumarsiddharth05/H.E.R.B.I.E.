@@ -1,6 +1,6 @@
 export type ChatStatus =
   | "supported" | "partial" | "insufficient" | "ambiguous" | "conflicting"
-  | "speculative" | "out_of_domain" | "clarification_needed";
+  | "speculative" | "out_of_domain" | "clarification_needed" | "conversation";
 
 export interface Continuity {
   media: string[];
@@ -22,6 +22,18 @@ export interface Citation {
   attribution_url: string | null;
 }
 
+export type Provider = "groq" | "cloudflare";
+export interface Capabilities {
+  engine: "v1" | "v2";
+  providers: { id: Provider; available: boolean; qualification: "primary" | "manual_preview"; cooldown_seconds: number }[];
+}
+export interface Segment {
+  text: string;
+  basis: "sourced" | "general" | "speculation" | "conversation";
+  refs: string[];
+  continuity: string | null;
+}
+
 export interface AssistantResponse {
   status: ChatStatus;
   continuity: Continuity | null;
@@ -30,6 +42,12 @@ export interface AssistantResponse {
   claims: { text: string; kind: "fact" | "inference"; refs: string[] }[];
   citations: Citation[];
   unanswered: string[];
+  v2?: {
+    segments: Segment[];
+    followups: string[];
+    retrieval_unavailable: boolean;
+    provider: Provider;
+  } | null;
 }
 
 export interface Conversation {
@@ -62,7 +80,7 @@ interface ChatResponse extends AssistantResponse {
 const base = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message: string) {
+  constructor(public readonly status: number, public readonly code: string, message: string, public readonly retryAfter: number | null = null) {
     super(message);
   }
 }
@@ -75,7 +93,7 @@ async function request<T>(path: string, method = "GET", payload?: object): Promi
   if (result.status === 204) return undefined as T;
   if (!result.ok) {
     const body = await result.json().catch(() => null);
-    throw new ApiError(result.status, body?.error?.code ?? "request_failed", body?.error?.message ?? "The request could not be completed.");
+    throw new ApiError(result.status, body?.error?.code ?? "request_failed", body?.error?.message ?? "The request could not be completed.", Number(result.headers.get("Retry-After")) || null);
   }
   return result.json();
 }
@@ -86,16 +104,17 @@ export const api = {
   create: () => request<Conversation>("/conversations", "POST"),
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
-  chat: (id: string, message: string, continuity: string | null) =>
-    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity }),
+  capabilities: () => request<Capabilities>("/capabilities"),
+  chat: (id: string, message: string, continuity: string | null, provider?: Provider) =>
+    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}) }),
 };
 
 export function describeError(error: unknown) {
   if (!(error instanceof ApiError)) return "Couldn’t connect to H.E.R.B.I.E. Check the local API and try again.";
   switch (error.status) {
     case 409: return "This conversation changed in another request. Review the latest messages before retrying.";
-    case 429: return "The answer provider has reached its quota or rate limit. Your draft is kept for later.";
-    case 503: return "A required service is temporarily unavailable. Try again shortly.";
+    case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your draft is kept.` : "The answer provider has reached its quota or rate limit. Your draft is kept for later.";
+    case 503: return error.code === "provider_unavailable" ? error.message : "A required service is temporarily unavailable. Try again shortly.";
     case 504: return "The request timed out. Review the saved transcript before retrying.";
     default: return error.message;
   }

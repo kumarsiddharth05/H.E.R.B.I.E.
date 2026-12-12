@@ -303,7 +303,7 @@ def generate(
                         response.usage if response else exc.usage,
                         exc.info,
                         action,
-                        delay if action == "retry" else None,
+                        delay if action == "retry" else exc.retry_after,
                         response.serving_provider if response else exc.serving_provider,
                     )
                 )

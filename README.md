@@ -1,5 +1,26 @@
 # H.E.R.B.I.E.
 
+## Try the V2 conversation preview
+
+From the project root, use the existing Node and Python setup. After confirming
+the current free allowance for each provider you intend to use, add the matching
+entries to `HERBIE_LLM_FREE_TARGETS` in the ignored `.env` file. For both providers:
+
+```dotenv
+HERBIE_LLM_FREE_TARGETS=groq:openai/gpt-oss-120b,cloudflare:@cf/openai/gpt-oss-120b
+```
+
+Run `npm run dev:v2` and open [the local workspace](http://127.0.0.1:5173).
+Use the composer’s provider selector to choose Groq or the Cloudflare preview.
+If the allowlist is unset, you can inspect the workspace and saved chats.
+Sending a V2 turn requires a configured hosted provider. For a backend-only
+startup, run `npm run backend:v2`. The existing `npm run dev` workflow keeps V1
+as the default, and `npm run dev:offline` disables hosted calls.
+
+V2 marks unverified general knowledge and speculation in the transcript.
+Inline citations open the saved source details. [V2 verification, staging and
+limitations](docs/model_first_preview.md).
+
 H.E.R.B.I.E. acquires English Wikipedia article leads, normalizes them into
 provenance-preserving records and synchronizes a derived Upstash Vector index
 for a Marvel Comics and MCU knowledge assistant. The Python distribution

@@ -166,10 +166,10 @@ export function App() {
           </div>
         </section> : <div className={styles.turns}>
           {ws.messageOffset !== null && <button className={styles.quietButton} onClick={() => void ws.older()} disabled={busy}>Load earlier messages</button>}
-          {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} />)}
+          {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} follow={busy ? undefined : question => { ws.setDraft(question); textarea.current?.focus(); }} />)}
           {ws.pending && <div className={styles.pendingTurn}><div className={styles.userTurn}>
             <p>{ws.pending}</p><span className={styles.userMark} aria-hidden="true">You</span>
-          </div><p className={styles.waiting} role="status"><span /> Looking for supporting sources…</p></div>}
+          </div><p className={styles.waiting} role="status"><span /> {ws.capabilities?.engine === "v2" ? "Working on your reply…" : "Looking for supporting sources…"}</p></div>}
         </div>}
       </div>
       <div className={styles.composerDock}>
@@ -192,6 +192,13 @@ export function App() {
             </div>
             {ws.scope === "universe" && <input className={styles.universeInput} aria-label="Universe identifier" placeholder="Earth-616"
               maxLength={18} disabled={busy} value={universe} onChange={event => setUniverse(event.target.value)} />}
+            {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
+              <select aria-label="Answer provider" disabled={busy} value={ws.provider}
+                onChange={event => ws.setProvider(event.target.value === "cloudflare" ? "cloudflare" : "groq")}>
+                {ws.capabilities.providers.map(option => <option key={option.id} value={option.id}
+                  disabled={!option.available}>{option.id === "groq" ? "Groq" : "Cloudflare (preview)"}{!option.available ? " · unavailable" : ""}</option>)}
+              </select><Icon name="chevron" size={14} />
+            </div>}
             </div>
             <button className={styles.send} aria-label="Send question" type="submit" disabled={busy || !ws.draft.trim()}><Icon name="send" size={20} /></button>
           </div>

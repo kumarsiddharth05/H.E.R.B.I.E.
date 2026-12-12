@@ -48,12 +48,12 @@ function CopyButton({ text }: { text: string }) {
   </button>;
 }
 
-export function TranscriptMessage({ message, inspect }: { message: Message; inspect: (selection: SourceSelection) => void }) {
+export function TranscriptMessage({ message, inspect, follow }: { message: Message; inspect: (selection: SourceSelection) => void; follow?: (question: string) => void }) {
   if (message.role === "user") return <div className={styles.userTurn}>
     <p>{message.text}</p><span className={styles.userMark} aria-hidden="true">You</span>
   </div>;
   const response = message.response;
-  const label = message.status ? statuses[message.status] : null;
+  const label = message.status && (!response?.v2 || response.abstained) ? statuses[message.status] : null;
   const scopes = response?.continuity;
   const continuity = scopes ? [...new Set([...scopes.media, ...scopes.universes, ...(scopes.explicit_filter ? [scopes.explicit_filter] : [])])] : [];
   const citations = response?.citations ?? [];
@@ -66,7 +66,18 @@ export function TranscriptMessage({ message, inspect }: { message: Message; insp
       {scopes?.status === "universe_unverified" && <span className={styles.statusPill}>Universe unverified</span>}
     </div>
     {label && <div className={styles.statusLine}><span className={styles.statusPill}>{label}</span></div>}
-    <p className={styles.answer}>{message.text}</p>
+    {response?.v2 ? response.v2.segments.map((segment, index) => <p className={styles.answer} key={index}>
+      {segment.basis === "general" && <span className={styles.basis}>General knowledge · unverified</span>}
+      {segment.basis === "speculation" && <span className={styles.basis}>Speculation</span>}
+      {segment.continuity && !continuity.includes(segment.continuity) && <span className={styles.basis}>{scopeName(segment.continuity)}</span>}
+      {segment.text}
+      {segment.refs.map(ref => {
+        const number = citations.findIndex(citation => citation.id === ref) + 1;
+        return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)}
+          aria-label={`Inspect source ${number}`}>{number}</button>;
+      })}
+    </p>) : <p className={styles.answer}>{message.text}</p>}
+    {response?.v2?.retrieval_unavailable && <p className={styles.basis}>Some source lookup was unavailable.</p>}
     {!!response?.unanswered.length && <div className={styles.unanswered}>
       <strong>Still unanswered</strong>
       <ul>{response.unanswered.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
@@ -80,6 +91,8 @@ export function TranscriptMessage({ message, inspect }: { message: Message; insp
     </div>}
     <div className={styles.messageActions}>
       <CopyButton text={message.text} />
+      {follow && response?.v2?.followups.map((question, index) =>
+        <button key={index} className={styles.quietButton} onClick={() => follow(question)}>{question}</button>)}
       {!!citations.length && <button className={styles.quietButton} onClick={() => openSources()}>
         <Icon name="layers" size={15} /> Sources
       </button>}
