@@ -89,12 +89,18 @@ export interface FrameworkBlock {
   id: string; kind: "narrative" | "subject" | "visual" | "comparison" | "relationship" | "facts" | "sources";
   subject_ids: string[]; segment_indices: number[]; fact_ids: string[];
   relationship_ids: string[]; asset_ids: string[]; source_ids: string[];
+  layout?: "flow" | "portrait" | "gallery" |
+         "comparison" | "wide" | "compact";
 }
 export interface ResponseFramework {
   schema_version: 1; subjects: FrameworkSubject[]; ambiguous_identities: string[]; facts: FrameworkFact[];
   relationships: FrameworkRelationship[]; assets: FrameworkAsset[]; blocks: FrameworkBlock[];
   stage_outcomes: Record<string, { status: "not_applicable" | "pending" | "completed" | "unavailable" | "failed"; reason?: string | null }>;
   completion_outcome: "not_applicable" | "pending" | "completed" | "unavailable" | "failed";
+  headline?: string | null;
+  lead?: boolean;
+  accent?: string | null;
+  reading_mode?: "direct" | "editorial" | "conversation";
 }
 
 export interface AssistantResponse {

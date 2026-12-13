@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AssistantResponse, Citation, EditorialImage, FrameworkBlock, Message, Segment } from "./api";
@@ -153,10 +153,22 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
   const framework = response?.framework;
+  const editorial = framework?.reading_mode === "editorial";
+
+  const editorialStyle = {
+    "--subject-accent": framework?.accent ?? "var(--primary)",
+  } as CSSProperties;
   const renderSegment = (index: number) => {
     const segment = segments[index];
     if (!segment) return null;
-    return <div className={styles.answer} key={`segment-${index}`}>
+    return <div
+  className={`${styles.answer} ${
+    framework?.lead && index === 0
+      ? styles.editorialLead
+      : ""
+  }`}
+  key={`segment-${index}`}
+>
       <Markdown text={answerText(segment)} references={segment.refs.map(ref => {
         const number = citations.findIndex(citation => citation.id === ref) + 1;
         return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)} aria-label={`Inspect source ${number}`}>[{number}]</button>;
@@ -173,25 +185,56 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
           {subject.continuity && <small>{scopeName(subject.continuity)}</small>}</span>;
       })}
     </div>;
+
     if (block.kind === "visual") {
-      const selected = images.filter(image => block.asset_ids.includes(image.asset_id || image.url || image.source_url));
-      const group = new Map<string, EditorialImage[]>();
-      for (const image of selected) {
-        const assetId = image.asset_id || image.url || image.source_url;
-        const subjectId = state.assets.find(asset => asset.id === assetId)?.subject_id ?? "unassigned";
-        group.set(subjectId, [...(group.get(subjectId) ?? []), image]);
-      }
-      return selected.length ? <div className={styles.frameworkMedia} key={block.id} role="region" aria-label="Visual references">
-        {[...group].map(([subjectId, subjectImages]) => <section key={subjectId}>
-          {group.size > 1 && subjectId !== "unassigned" && (
-  <h3>
-    {state.subjects.find(item => item.entity_id === subjectId)?.name}
-  </h3>
-)}
-          <div className={styles.comparison}>{subjectImages.map(image => <Illustration key={image.asset_id || image.url || image.source_url} artwork={image} />)}</div>
-        </section>)}
-      </div> : null;
+      const selected = images.filter(image =>
+        block.asset_ids.includes(
+          image.asset_id || image.url || image.source_url
+        )
+      );
+
+      if (!selected.length) return null;
+
+      const layout = block.layout ?? "flow";
+
+      const layoutClass =
+        layout === "portrait" && selected.length === 1
+          ? styles.visualPortrait
+          : layout === "compact" && selected.length === 1
+            ? styles.visualCompact
+            : layout === "wide" && selected.length === 1
+              ? styles.visualWide
+              : styles.visualGallery;
+
+      return (
+        <div
+          key={block.id}
+          className={`${styles.adaptiveVisual} ${layoutClass}`}
+          data-layout={layout}
+          role="region"
+          aria-label="Illustrations"
+        >
+          {selected.map(image => {
+            const assetId =
+              image.asset_id || image.url || image.source_url;
+
+            return (
+              <div className={styles.visualItem} key={assetId}>
+                <Illustration artwork={image} />
+
+                {selected.length > 1 && image.entity && (
+                  <div className={styles.visualLabel}>
+                    {image.entity}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
     }
+
+
     if (block.kind === "comparison") {
       const subjects = block.subject_ids.map(id => state.subjects.find(item => item.entity_id === id)).filter(Boolean);
       const facts = state.facts.filter(item => block.fact_ids.includes(item.id));
@@ -215,12 +258,54 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
         </div>)}
       </div> : null;
     }
+    
     if (block.kind === "facts") {
-      const facts = state.facts.filter(item => block.fact_ids.includes(item.id));
-      return facts.length ? <dl className={styles.frameworkFacts} key={block.id}>{facts.map(fact => <div key={fact.id}>
-        <dt>{state.subjects.find(item => item.entity_id === fact.entity_id)?.name} · {fact.label}</dt><dd>{fact.value}{fact.source_id && <button className={styles.inlineSource} onClick={() => openSources(fact.source_id!)} aria-label="Inspect fact source">[source]</button>}</dd>
-      </div>)}</dl> : null;
+      const facts = state.facts.filter(
+        item => block.fact_ids.includes(item.id)
+      );
+
+      if (!facts.length) return null;
+
+      return (
+        <aside
+          className={styles.editorialFacts}
+          key={block.id}
+          aria-label="Supplementary facts"
+        >
+          <div className={styles.factEyebrow}>
+            Worth knowing
+          </div>
+
+          {facts.map(fact => {
+            const label = fact.label
+              .replace(/_/g, " ")
+              .replace(/^comics\s+/i, "")
+              .replace(/^./, char => char.toUpperCase());
+
+            return (
+              <section
+                className={styles.editorialFact}
+                key={fact.id}
+              >
+                <h3>{label}</h3>
+                <p>{fact.value}</p>
+
+                {fact.source_id && (
+                  <button
+                    className={styles.factSource}
+                    onClick={() => openSources(fact.source_id!)}
+                  >
+                    Source
+                    <Icon name="external" size={12} />
+                  </button>
+                )}
+              </section>
+            );
+          })}
+        </aside>
+      );
     }
+
     if (block.kind === "sources") {
       const sources = block.source_ids.map(id => citations.find(item => item.id === id)).filter(Boolean);
       return sources.length ? <div className={styles.frameworkSources} key={block.id} aria-label="Structured source references">
@@ -230,45 +315,167 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
     }
     return null;
   };
-  return <article className={styles.assistantTurn} aria-label="H.E.R.B.I.E. response">
-    <div className={styles.byline}><RobotMark /><strong>HERBIE</strong></div>
-    {framework ? framework.blocks.map(renderFrameworkBlock) : response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
-      {index === mediaIndex && images.length === 1 && <Illustration key={images[0].url} artwork={images[0]} />}
-      {index === mediaIndex && images.length > 1 && <div className={styles.comparison}>
-        {images.map(image => <Illustration key={image.url} artwork={image} />)}
-      </div>}
-      <Markdown text={answerText(segment)} references={segment.refs.map(ref => {
-        const number = citations.findIndex(citation => citation.id === ref) + 1;
-        return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)}
-          aria-label={`Inspect source ${number}`}>[{number}]</button>;
-      })} />
-    </div>) : <p className={styles.answer}>{message.text}</p>}
-    {v2?.incomplete && <p className={styles.responseNote} role="status">My reply was cut short.</p>}
-    {!!response?.unanswered.length && <div className={styles.unanswered}>
-      <strong>Still unanswered</strong>
-      <ul>{response.unanswered.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
-    </div>}
-    {!v2 && !!citations.length && <div className={styles.citationRow} aria-label="Cited sources">
-      {citations.map((citation, index) => <button className={styles.citationCard} key={citation.id} onClick={() => openSources(citation.id)}>
-        <span className={styles.citationIcon}><Icon name="source" size={17} /></span>
-        <span className={styles.citationLabel}><strong>{citation.title ?? citation.id}</strong><small>{scopeName(citation.continuity)}</small></span>
-        <span className={styles.citationNumber} aria-label={`Source ${index + 1}`}>{index + 1}</span>
-      </button>)}
-    </div>}
-    <div className={styles.messageActions}>
-      <CopyButton text={message.text} />
-      {regenerate && <button className={styles.quietButton} onClick={regenerate} aria-label="Regenerate latest answer"
-        title="Regenerate latest answer"><Icon name="refresh" size={16} /></button>}
-      {!!citations.length && <button className={styles.quietButton} onClick={() => openSources()}>
-        <Icon name="layers" size={15} /> Sources
-      </button>}
-    </div>
-    {!!v2?.followups.length && follow && <div className={styles.followups} aria-label="Follow-up questions">
-      {v2.followups.map(question => <button key={question} className={styles.quietButton} onClick={() => follow(question)}>
-        <Icon name="arrow" size={15} />{question}
-      </button>)}
-    </div>}
-  </article>;
+
+  return (
+    <article
+      className={`${styles.assistantTurn} ${
+        editorial ? styles.editorialResponse : ""
+      }`}
+      style={editorialStyle}
+      aria-label="H.E.R.B.I.E. response"
+    >
+      <div className={styles.byline}>
+        <RobotMark />
+        <strong>HERBIE</strong>
+      </div>
+
+      {framework?.headline && (
+        <header className={styles.editorialHeader}>
+          <h2>{framework.headline}</h2>
+          <div className={styles.editorialRule} />
+        </header>
+      )}
+
+      {framework ? (
+        framework.blocks.map(renderFrameworkBlock)
+      ) : response?.v2 ? (
+        segments.map((segment, index) => (
+          <div className={styles.answer} key={index}>
+            {index === mediaIndex && images.length === 1 && (
+              <Illustration
+                key={images[0].url}
+                artwork={images[0]}
+              />
+            )}
+
+            {index === mediaIndex && images.length > 1 && (
+              <div className={styles.comparison}>
+                {images.map(image => (
+                  <Illustration
+                    key={image.url}
+                    artwork={image}
+                  />
+                ))}
+              </div>
+            )}
+
+            <Markdown
+              text={answerText(segment)}
+              references={segment.refs.map(ref => {
+                const number =
+                  citations.findIndex(citation => citation.id === ref) + 1;
+
+                return number > 0 && (
+                  <button
+                    key={ref}
+                    className={styles.inlineSource}
+                    onClick={() => openSources(ref)}
+                    aria-label={`Inspect source ${number}`}
+                  >
+                    [{number}]
+                  </button>
+                );
+              })}
+            />
+          </div>
+        ))
+      ) : (
+        <p className={styles.answer}>{message.text}</p>
+      )}
+
+      {v2?.incomplete && (
+        <p className={styles.responseNote} role="status">
+          My reply was cut short.
+        </p>
+      )}
+
+      {!!response?.unanswered.length && (
+        <div className={styles.unanswered}>
+          <strong>Still unanswered</strong>
+          <ul>
+            {response.unanswered.map((entry, index) => (
+              <li key={index}>{entry}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!v2 && !!citations.length && (
+        <div
+          className={styles.citationRow}
+          aria-label="Cited sources"
+        >
+          {citations.map((citation, index) => (
+            <button
+              className={styles.citationCard}
+              key={citation.id}
+              onClick={() => openSources(citation.id)}
+            >
+              <span className={styles.citationIcon}>
+                <Icon name="source" size={17} />
+              </span>
+
+              <span className={styles.citationLabel}>
+                <strong>{citation.title ?? citation.id}</strong>
+                <small>{scopeName(citation.continuity)}</small>
+              </span>
+
+              <span
+                className={styles.citationNumber}
+                aria-label={`Source ${index + 1}`}
+              >
+                {index + 1}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className={styles.messageActions}>
+        <CopyButton text={message.text} />
+
+        {regenerate && (
+          <button
+            className={styles.quietButton}
+            onClick={regenerate}
+            aria-label="Regenerate latest answer"
+            title="Regenerate latest answer"
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+        )}
+
+        {!!citations.length && (
+          <button
+            className={styles.quietButton}
+            onClick={() => openSources()}
+          >
+            <Icon name="layers" size={15} />
+            Sources
+          </button>
+        )}
+      </div>
+
+      {!!v2?.followups.length && follow && (
+        <div
+          className={styles.followups}
+          aria-label="Follow-up questions"
+        >
+          {v2.followups.map(question => (
+            <button
+              key={question}
+              className={styles.quietButton}
+              onClick={() => follow(question)}
+            >
+              <Icon name="arrow" size={15} />
+              {question}
+            </button>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+
 }
 
 function safeUrl(value: string | null) {

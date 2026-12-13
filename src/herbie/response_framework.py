@@ -1,10 +1,16 @@
 """Inference-independent, typed response composition for each conversation turn."""
 
 from __future__ import annotations
-
+from herbie.component_intelligence import (
+    ComponentCandidate,
+    evaluate_candidate,
+)
 from hashlib import sha256
 from typing import Literal
-
+from herbie.composition import (
+    plan_composition,
+    editorial_hierarchy,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from herbie.assistant_response import (
@@ -259,11 +265,13 @@ def finalize_framework(
     )
 
 
-    primary_ids = tuple(
-        item.entity_id for item in state.primary_subjects
-    )
-    blocks: list[FrameworkBlock] = []
 
+    plan = plan_composition(
+        state.original_query,
+        len(state.primary_subjects),
+    )
+
+    blocks: list[FrameworkBlock] = []
     narrative_count = len(state.narrative)
 
     components = [
@@ -272,71 +280,300 @@ def finalize_framework(
         if component.kind != "subject"
     ]
 
-    has_enrichment = bool(components or images)
+    comparisons = [
+        item for item in components
+        if item.kind == "comparison"
+    ]
 
-    # Open naturally with generated narrative.
-    if narrative_count:
-        intro_count = 1 if has_enrichment else narrative_count
+    relationships = [
+        item for item in components
+        if item.kind == "relationship"
+    ]
 
-        blocks.append(
-            FrameworkBlock(
-                id="narrative-intro",
-                kind="narrative",
-                segment_indices=tuple(range(intro_count)),
-            )
-        )
-    else:
-        intro_count = 0
+    facts = [
+        item for item in components
+        if item.kind == "facts"
+    ]
 
-    # Keep subject-specific visual material close to the introduction.
+    sources = [
+        item for item in components
+        if item.kind == "sources"
+    ]
+
+    visual = None
+
     if images:
-        blocks.append(
-            FrameworkBlock(
-                id="visuals",
-                kind="visual",
-                asset_ids=tuple(
-                    image.asset_id or image.url or image.source_url
-                    for image in images
-                ),
-                subject_ids=tuple(
-                    dict.fromkeys(
-                        subject.entity_id
-                        for subject in state.primary_subjects
-                        if any(
-                            (image.entity or "").casefold()
-                            == subject.name.casefold()
-                            for image in images
+        visual = FrameworkBlock(
+            id="visuals",
+            kind="visual",
+            layout=plan.visual_layout,
+            asset_ids=tuple(
+                image.asset_id or image.url or image.source_url
+                for image in images
+            ),
+            subject_ids=tuple(
+                dict.fromkeys(
+                    asset.subject_id
+                    for asset in state.asset_associations
+                    if asset.subject_id
+                )
+            ),
+        )
+
+    def add_narrative(start, end, block_id):
+        if end > start:
+            blocks.append(
+                FrameworkBlock(
+                    id=block_id,
+                    kind="narrative",
+                    segment_indices=tuple(range(start, end)),
+                )
+            )
+
+    intro_end = min(1, narrative_count)
+
+    if plan.intent == "profile":
+        if visual:
+            blocks.append(visual)
+
+        add_narrative(0, intro_end, "narrative-intro")
+
+        if plan.show_facts:
+            blocks.extend(facts)
+
+        add_narrative(
+            intro_end, narrative_count, "narrative-body"
+        )
+
+    elif plan.intent == "comparison":
+        add_narrative(0, intro_end, "narrative-intro")
+
+        if visual:
+            blocks.append(visual)
+
+        blocks.extend(comparisons)
+
+        add_narrative(
+            intro_end, narrative_count, "narrative-body"
+        )
+
+    elif plan.intent == "relationship":
+        add_narrative(0, intro_end, "narrative-intro")
+
+        blocks.extend(relationships)
+
+        if visual:
+            blocks.append(visual)
+
+        add_narrative(
+            intro_end, narrative_count, "narrative-body"
+        )
+
+    elif plan.intent == "chronology":
+        add_narrative(0, intro_end, "narrative-intro")
+
+        if visual:
+            blocks.append(visual)
+
+        add_narrative(
+            intro_end, narrative_count, "narrative-body"
+        )
+
+    else:
+        midpoint = min(
+            narrative_count,
+            max(1, narrative_count // 2),
+        )
+
+        add_narrative(0, midpoint, "narrative-intro")
+
+        if visual:
+            blocks.append(visual)
+
+        add_narrative(
+            midpoint, narrative_count, "narrative-body"
+        )
+
+
+    # Independent component evaluation.
+    narrative_text = [
+        segment["text"]
+        for segment in state.narrative
+    ]
+
+    names_by_id = {
+        subject.entity_id: subject.name.split(" (", 1)[0]
+        for subject in (
+            *state.primary_subjects,
+            *state.contextual_subjects,
+        )
+    }
+
+    facts_by_id = {
+        fact.id: fact
+        for fact in state.facts
+    }
+
+    refined_blocks: list[FrameworkBlock] = []
+    component_decisions = []
+
+    for block in blocks:
+
+        # Evaluate each fact independently.
+        if block.kind == "facts":
+            retained_ids = []
+
+            for fact_id in block.fact_ids:
+                fact = facts_by_id.get(fact_id)
+
+                if fact is None:
+                    continue
+
+                subject_name = names_by_id.get(
+                    fact.entity_id, ""
+                )
+
+                candidate = ComponentCandidate(
+                    id=fact.id,
+                    kind="facts",
+                    content=f"{fact.label}: {fact.value}",
+                    subjects=(subject_name,) if subject_name else (),
+                    evidence_quality=1.0 if fact.source_id else 0.0,
+                    explanatory_value=0.75,
+                    space_cost=0.25,
+                )
+
+                decision = evaluate_candidate(
+                    candidate,
+                    state.original_query,
+                    narrative_text,
+                )
+
+                component_decisions.append(decision)
+
+                if decision.selected:
+                    retained_ids.append(fact_id)
+
+            if retained_ids:
+                refined_blocks.append(
+                    block.model_copy(
+                        update={
+                            "fact_ids": tuple(retained_ids)
+                        }
+                    )
+                )
+
+        else:
+            refined_blocks.append(block)
+
+    blocks = refined_blocks
+
+    # Retain all narrative segments while relocating
+    # compact artwork to its most relevant segment.
+    compact_visuals = [
+        block
+        for block in blocks
+        if block.kind == "visual"
+        and block.layout == "compact"
+        and len(block.asset_ids) == 1
+    ]
+
+    for visual_block in compact_visuals:
+        selected_images = [
+            image
+            for image in images
+            if (
+                image.asset_id
+                or image.url
+                or image.source_url
+            ) in visual_block.asset_ids
+        ]
+
+        if not selected_images:
+            continue
+
+        candidate = ComponentCandidate(
+            id=visual_block.id,
+            kind="visual",
+            content=" ".join(
+                f"{image.entity or ''} {image.caption}"
+                for image in selected_images
+            ),
+            subjects=tuple(
+                names_by_id[subject_id]
+                for subject_id in visual_block.subject_ids
+                if subject_id in names_by_id
+            ),
+            evidence_quality=0.7,
+            explanatory_value=0.9,
+            space_cost=0.25,
+        )
+
+        decision = evaluate_candidate(
+            candidate,
+            state.original_query,
+            narrative_text,
+        )
+
+        component_decisions.append(decision)
+
+        if decision.anchor is None:
+            continue
+
+        anchor = decision.anchor
+
+        rebuilt_blocks: list[FrameworkBlock] = []
+
+        for block in blocks:
+
+            if block.id == visual_block.id:
+                continue
+
+            if (
+                block.kind == "narrative"
+                and anchor in block.segment_indices
+            ):
+                before = tuple(
+                    index
+                    for index in block.segment_indices
+                    if index < anchor
+                )
+
+                after = tuple(
+                    index
+                    for index in block.segment_indices
+                    if index >= anchor
+                )
+
+                if before:
+                    rebuilt_blocks.append(
+                        block.model_copy(
+                            update={
+                                "id": f"{block.id}-before",
+                                "segment_indices": before,
+                            }
                         )
                     )
-                ),
-            )
-        )
 
-    # Present meaningful structured components.
-    blocks.extend(
-        component
-        for component in components
-        if component.kind != "sources"
-    )
+                rebuilt_blocks.append(visual_block)
 
-    # Continue the explanation without duplicating the introduction.
-    if narrative_count > intro_count:
-        blocks.append(
-            FrameworkBlock(
-                id="narrative-body",
-                kind="narrative",
-                segment_indices=tuple(
-                    range(intro_count, narrative_count)
-                ),
-            )
-        )
+                if after:
+                    rebuilt_blocks.append(
+                        block.model_copy(
+                            update={
+                                "id": f"{block.id}-after",
+                                "segment_indices": after,
+                            }
+                        )
+                    )
 
-    # Keep supporting references at the end.
-    blocks.extend(
-        component
-        for component in components
-        if component.kind == "sources"
-    )
+            else:
+                rebuilt_blocks.append(block)
+
+        blocks = rebuilt_blocks
+
+    blocks.extend(sources)
+
 
 
     if not response.v2 or not response.v2.incomplete:
@@ -418,8 +655,21 @@ def finalize_framework(
         response.status = "partial"
         if response.v2:
             response.v2.coverage = "mixed"
+    editorial = editorial_hierarchy(
+        state.original_query,
+        [subject.name for subject in state.primary_subjects],
+        [segment["text"] for segment in state.narrative],
+    )
+
     return FrameworkResponse(
-        subjects=[*state.primary_subjects, *state.contextual_subjects],
+        headline=editorial.headline,
+        lead=editorial.lead,
+        accent=editorial.accent,
+        reading_mode=editorial.reading_mode,
+        subjects=[
+            *state.primary_subjects,
+            *state.contextual_subjects,
+        ],
         ambiguous_identities=state.ambiguous_identities,
         facts=state.facts,
         relationships=state.relationships,
@@ -428,3 +678,4 @@ def finalize_framework(
         stage_outcomes=state.stage_outcomes,
         completion_outcome=outcome,
     )
+

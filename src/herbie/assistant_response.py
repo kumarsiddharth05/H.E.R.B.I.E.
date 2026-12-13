@@ -142,12 +142,31 @@ class FrameworkAsset(BaseModel):
     match_score: int | None = None
 
 
+
 class FrameworkBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
     id: str
+
+    layout: Literal[
+        "flow",
+        "portrait",
+        "gallery",
+        "comparison",
+        "wide",
+        "compact",
+    ] = "flow"
+
     kind: Literal[
-        "narrative", "subject", "visual", "comparison", "relationship", "facts", "sources"
+        "narrative",
+        "subject",
+        "visual",
+        "comparison",
+        "relationship",
+        "facts",
+        "sources",
     ]
+
     subject_ids: tuple[str, ...] = ()
     segment_indices: tuple[int, ...] = ()
     fact_ids: tuple[str, ...] = ()
@@ -158,6 +177,14 @@ class FrameworkBlock(BaseModel):
 
 class FrameworkResponse(BaseModel):
     schema_version: Literal[1] = 1
+    headline: str | None = None
+    lead: bool = False
+    accent: str | None = None
+    reading_mode: Literal[
+        "direct",
+        "editorial",
+        "conversation",
+    ] = "conversation"
     subjects: list[FrameworkSubject] = Field(default_factory=list)
     ambiguous_identities: list[str] = Field(default_factory=list)
     facts: list[FrameworkFact] = Field(default_factory=list)
@@ -190,7 +217,6 @@ class AssistantResponse(BaseModel):
     citations: list[CitationResponse] = Field(default_factory=list)
     unanswered: tuple[str, ...] = ()
     v2: V2Details | None = None
-    framework: FrameworkResponse | None = None
     framework: FrameworkResponse | None = None
 
     @classmethod
