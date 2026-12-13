@@ -1,0 +1,58 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --font-display: 'Newsreader', Georgia, serif;
+  --color-canvas: #101011;
+  --color-rail: #151416;
+  --color-surface: #1c1a1d;
+  --color-line: #322e33;
+  --color-paper: #f4f0ed;
+  --color-muted: #aaa6aa;
+  --color-signal: #ff6a70;
+  --color-brand: #bd1928;
+}
+
+@keyframes signal {
+  0%, 100% { background-color: #c12736; box-shadow: 0 0 0 2px #d338471a; }
+  50% { background-color: #ff6474; box-shadow: 0 0 0 4px #d338472e; }
+}
+
+@keyframes arrive {
+  from { opacity: .65; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-paper);
+    color-scheme: dark;
+  }
+
+  button:not(:disabled), summary {
+    cursor: pointer;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
