@@ -43,3 +43,26 @@ The live index therefore retains its current coverage gaps.
 [Upstash metadata filtering](https://upstash.com/docs/vector/features/filtering) ·
 [Upstash hybrid indexes](https://upstash.com/docs/vector/features/hybridindexes) ·
 [Upstash pricing](https://upstash.com/pricing/vector)
+
+## Authorized index expansion
+
+After the owner verified the Free plan, the existing 481 staged passages
+were appended in 16 batches to the active V3 namespace. Fetch verification
+matched all 481 inserted records, including their original passage text,
+hash, revision and license. The namespace reported no pending vectors
+before the final retrieval checks. There were zero failed insertions and
+zero pre-existing staged identifiers. The operation used 66 Upstash
+requests across upload and verification, with zero generative requests.
+
+All seven subjects had separate evidence coverage. Deadpool's creator query
+retrieved the Lead and Creation sections as well as off-topic subject-matched
+sections. The Doom–Magneto comparison covered Doom alone in the admitted
+set, despite Magneto passing in the individual check. The symbiote
+relationship query admitted Venom, Carnage and Toxin, including both
+Carnage and Toxin lead sections with direct parentage evidence.
+
+The appended records are backed by the local staged pack. Running a
+replace-all sync from the older SQLite corpus can remove these remote
+passages because that corpus does not contain the new staged records.
+See data/v33-ingestion-manifest.json for the confirmed identifiers and
+retrieval decisions.
