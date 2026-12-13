@@ -30,6 +30,7 @@ export interface Citation {
   attribution: string | null;
   attribution_url: string | null;
   excerpt?: string | null;
+  source_type?: string | null;
 }
 
 export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud" | "gemini" | "openrouter" | "nvidia";
@@ -142,7 +143,7 @@ export function describeError(error: unknown) {
   if (!(error instanceof ApiError)) return "Couldn’t connect to H.E.R.B.I.E. Check the local API and try again.";
   switch (error.status) {
     case 409: return "This conversation changed in another request. Review the latest messages before retrying.";
-    case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your draft is kept.` : "The answer provider has reached its quota or rate limit. Your draft is kept for later.";
+    case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your message is kept for retry.` : "The answer provider has reached its quota or rate limit. Your message is kept for retry.";
     case 503: return error.code.startsWith("provider_") ? error.message : "A required service is temporarily unavailable. Try again shortly.";
     case 504: return "The request timed out. Review the saved transcript before retrying.";
     default: return error.message;

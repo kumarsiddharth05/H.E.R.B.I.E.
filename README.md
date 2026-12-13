@@ -11,7 +11,7 @@ V3 uses the expanded corpus at `data/v3-knowledge.sqlite` when present.
 An explicit `HERBIE_API_KNOWLEDGE_DB` takes precedence. The V2 engine and
 public transcript contracts are shared with V3, and the previous interface
 is preserved on `redesign/model-first`.
-[V3 implementation and verification](docs/v3_marvel_intelligence.md)
+[V3 implementation and verification](docs/v3_marvel_intelligence.md) · [Interface, live citations and provider checks](docs/v3_interface_and_providers.md)
 
 ## V2 provider configuration
 

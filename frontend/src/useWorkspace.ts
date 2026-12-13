@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, describeError, isProvider, type Capabilities, type Conversation, type Message, type Provider } from "./api";
 
 type Work = "opening" | "sending" | "saving" | "history" | "regenerating";
+type FailedTurn = { question: string; previousId?: string; reconcile: boolean };
+const failureKey = (id?: string) => `herbie-pending:${id ?? "new"}`;
+function loadFailure(id?: string): FailedTurn | null {
+  try { return JSON.parse(sessionStorage.getItem(failureKey(id)) ?? "null"); }
+  catch { return null; }
+}
 export const conversationTitle = (conversation: Conversation | null) => conversation?.title ?? "New conversation";
 
 export function useWorkspace() {
@@ -13,7 +19,7 @@ export function useWorkspace() {
   const [work, setWork] = useState<Work | null>(null);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
-  const [scope, setScope] = useState("");
+  const [failed, setFailed] = useState<FailedTurn | null>(() => loadFailure());
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [selection, setSelection] = useState(() => {
     const saved = localStorage.getItem("herbie-v2-provider") ?? "groq";
@@ -32,6 +38,7 @@ export function useWorkspace() {
 
   function selectConversation(conversation: Conversation | null) {
     setCurrent(conversation);
+    setFailed(loadFailure(conversation?.id));
     const url = new URL(window.location.href);
     if (conversation) url.searchParams.set("conversation", conversation.id);
     else url.searchParams.delete("conversation");
@@ -91,7 +98,6 @@ export function useWorkspace() {
 
   function clearDraft() {
     setDraft("");
-    setScope("");
   }
 
   function start() {
@@ -110,40 +116,70 @@ export function useWorkspace() {
     });
   }
 
-  async function send(customUniverse: string, followup?: string) {
-    const question = (followup ?? draft).trim();
-    if (!question || operation.current || providerOption?.available === false) return;
-    const continuity = scope === "universe" ? customUniverse.trim() : scope;
-    if (scope === "universe" && !/^Earth[\s\-–—‑]*[0-9]{1,7}[A-Za-z]?$/i.test(continuity)) {
-      setNotice("Enter a universe such as Earth-616.");
-      return;
-    }
+  function saveFailure(id: string | undefined, turn: FailedTurn | null) {
+    try {
+      if (turn) sessionStorage.setItem(failureKey(id), JSON.stringify(turn));
+      else sessionStorage.removeItem(failureKey(id));
+    } catch { /* The conversation still retains the request for this view. */ }
+    setFailed(turn);
+  }
+
+  async function send(followup?: string, retry = false) {
+    const question = (retry ? failed?.question : followup ?? draft)?.trim();
+    if (!question || operation.current || (failed && !retry) || providerOption?.available === false) return;
     if (new TextEncoder().encode(question).length > 8191) {
       setNotice("The question exceeds the message size limit.");
       return;
     }
     await run("sending", async () => {
       let id = current?.id;
+      let previousId = retry ? failed?.previousId : messages.at(-1)?.id;
+      if (retry && id && failed?.reconcile) {
+        const saved = await api.read(id);
+        const last = saved.messages.at(-1);
+        const user = saved.messages.at(-2);
+        if (last?.id !== previousId && last?.role === "assistant" && user?.text === question) {
+          await read(id);
+          saveFailure(id, null);
+          return;
+        }
+        setMessages(saved.messages);
+        setMessageOffset(saved.pagination.next_offset);
+        previousId = last?.id;
+      }
+      if (!retry || draft.trim() === question) setDraft("");
+      setFailed(null);
       setPending(question);
+      let result;
       try {
         if (!id) {
           const created = await api.create();
+          saveFailure(undefined, null);
           id = created.id;
           selectConversation(created);
           setList(old => [created, ...old]);
         }
-        await api.chat(id, question, continuity || null, capabilities?.engine === "v2" ? provider : undefined,
+        result = await api.chat(id, question, null, capabilities?.engine === "v2" ? provider : undefined,
           capabilities?.engine === "v2" ? model : undefined);
-        setDraft("");
-        // The server returns the same metadata on read, including after a reload.
+      } catch (error) {
+        if (capabilities?.engine === "v2") void api.capabilities().then(setCapabilities).catch(() => {});
+        saveFailure(id, { question, previousId, reconcile: !(error instanceof ApiError) || [409, 504].includes(error.status) });
+        setPending("");
+        throw error;
+      }
+      saveFailure(id, null);
+      try {
         await read(id);
         await refreshList();
       } catch (error) {
-        if (error instanceof ApiError && [429, 502, 503, 504].includes(error.status) && capabilities?.engine === "v2") {
-          void api.capabilities().then(setCapabilities).catch(() => {});
-        }
-        if (id && (!(error instanceof ApiError) || [409, 504].includes(error.status))) {
-          await read(id).catch(() => {});
+        if (result?.user_message_id && result.assistant_message_id) {
+          const created_at = new Date().toISOString();
+          const { user_message_id, assistant_message_id, answer, ...response } = result;
+          setMessages(old => old.some(row => row.id === assistant_message_id) ? old : [
+            ...old,
+            { id: user_message_id, role: "user", text: question, status: null, created_at, position: (old.at(-1)?.position ?? 0) + 1 },
+            { id: assistant_message_id, role: "assistant", text: answer, status: response.status, response, created_at, position: (old.at(-1)?.position ?? 0) + 2 },
+          ]);
         }
         throw error;
       } finally {
@@ -167,28 +203,29 @@ export function useWorkspace() {
     });
   }
 
-  async function rename(title: string) {
-    if (!current) return false;
+  async function rename(id: string, title: string) {
     let saved = false;
     await run("saving", async () => {
-      const updated = await api.rename(current.id, title);
-      setCurrent(updated);
+      const updated = await api.rename(id, title);
+      setCurrent(row => row?.id === id ? updated : row);
       setList(old => old.map(row => row.id === updated.id ? updated : row));
       saved = true;
     });
     return saved;
   }
 
-  async function remove() {
-    if (!current) return false;
+  async function remove(id: string) {
     let removed = false;
     await run("saving", async () => {
-      await api.remove(current.id);
-      selectConversation(null);
-      setMessages([]);
-      setMessageOffset(null);
-      setList(old => old.filter(row => row.id !== current.id));
-      clearDraft();
+      await api.remove(id);
+      try { sessionStorage.removeItem(failureKey(id)); } catch { /* Storage may be disabled. */ }
+      if (current?.id === id) {
+        selectConversation(null);
+        setMessages([]);
+        setMessageOffset(null);
+        clearDraft();
+      }
+      setList(old => old.filter(row => row.id !== id));
       removed = true;
       await refreshList();
     });
@@ -211,8 +248,10 @@ export function useWorkspace() {
   }
 
   return {
-    regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, scope, pending, transcriptRef,
-    setDraft, setScope, capabilities, providerOption, selection, setSelection, start, open, send, rename, remove, older,
+    regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, pending, failed, transcriptRef,
+    setDraft, capabilities, providerOption, selection, setSelection, start, open, send, rename, remove, older,
+    dismissFailure: () => { saveFailure(current?.id, null); setNotice(""); },
+    retry: () => send(undefined, true),
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
     refreshHistory: () => run("history", () => refreshList()),
   };

@@ -386,3 +386,42 @@ def test_editorial_followups_are_optional_and_survive_persistence(vertical):
     assert "[[followup]]" not in result["answer"]
     saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
     assert saved["response"]["v2"]["followups"] == result["v2"]["followups"]
+
+
+def test_exact_quote_cites_only_its_supporting_passage():
+    source = passage(hit(), 1, 1)
+    assert source is not None
+    segments, citations = parse_answer(
+        f"[quote|marvel_comics] {source.content}\n\n[e1]\n\n"
+        "[quote|marvel_comics] A fabricated statement long enough to test. [e1]\n\n"
+        "[general|marvel_comics] Some additional context.\n\n[e1]",
+        {"e1": source},
+        "marvel_comics",
+        lambda *args, **kwargs: None,
+    )
+    assert [segment.refs for segment in segments] == [("e1",), ()]
+    assert [citation.excerpt for citation in citations] == [source.content]
+    assert "fabricated" not in " ".join(segment.text for segment in segments)
+
+
+def test_explicit_quote_selects_a_request_local_sentence_through_compose(vertical):
+    api, model, _, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses += [
+        search("Venom", depth="brief"),
+        lambda context: {"sentence_id": next(iter(context["sentences"]))},
+    ]
+    response = api.post(
+        "/api/v1/chat",
+        json={
+            "message": "Quote one sentence about Venom's host.",
+            "conversation_id": thread,
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["v2"]["inference_calls"] == 2
+    assert result["citations"][0]["excerpt"] == hit().text
+    assert result["answer"] == "> " + hit().text
+    saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
+    assert saved["response"]["citations"] == result["citations"]

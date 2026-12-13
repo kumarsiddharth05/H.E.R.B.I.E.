@@ -467,3 +467,41 @@
 .providerDot { position: absolute; left: 11px; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; background: var(--muted); }
 .providerDot[data-availability="ready"] { background: #03bd91; }
 .providerDot[data-availability="rate_limited"] { background: #da9f40; }
+
+
+/* Conversation workspace refinements */
+.toolbar, .wordmark { border-block-end: 0; }
+.emptyWorkspace { display: block; overflow-y: auto; }
+.emptyWorkspace .toolbar { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.emptyWorkspace .emptyTranscript { overflow: visible; }
+.welcome { padding: clamp(24px, 7vh, 66px) 20px 24px; }
+.welcome h2 { margin: 21px 0 10px; font-size: clamp(2.25rem, 5vw, 3.5rem); }
+.welcome p { max-width: 58ch; }
+.emptyWorkspace .composerDock { border: 0; padding-block: 8px 0; }
+.suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 852px; margin: 18px auto 32px; padding-inline: 16px; }
+.suggestion { justify-content: space-between; text-align: left; color: var(--ink); line-height: 1.45; padding: 11px 13px; background: var(--surface); font-weight: 450; }
+.suggestion svg { flex: 0 0 auto; }
+.composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 8px; }
+.composer textarea { align-self: center; padding: 8px; }
+.composer small { grid-column: 1 / -1; padding-inline: 8px; }
+.send { position: static; translate: none; width: auto; padding: 0 12px; gap: 7px; white-space: nowrap; font-size: 13px; }
+.send:disabled { opacity: .85; }
+.failedActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 10px; color: var(--muted); font-size: .9rem; }
+.failedActions button { border: 1px solid var(--line); }
+.historyRow { display: flex; min-width: 0; }
+.historyRow > button:first-child { flex: 1; min-width: 0; }
+.historyRow > .historyOptions { visibility: hidden; flex: 0 0 34px; padding-inline: 8px; justify-content: center; }
+.historyRow:hover > .historyOptions, .historyRow:focus-within > .historyOptions { visibility: visible; }
+.historyMenu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 185px; border: 1px solid var(--line); border-radius: 7px; background: var(--overlay-surface); color: var(--ink); box-shadow: var(--shadow); }
+.historyMenu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; border-radius: 4px; padding: 0 9px; text-align: left; font-size: .875rem; background: transparent; }
+.historyMenu button:is(:hover, :focus-visible) { background: var(--hover); }
+.responseNote { color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.inlineSource { font-size: .78em; min-height: 24px; padding: 0 4px; }
+.sourceDetail { background: transparent; border: 0; border-radius: 0; padding: 8px 7px 16px; }
+.sourceExcerpt { background: var(--raised); border-inline-start: 2px solid var(--primary); padding: 10px 12px; }
+@media (pointer: coarse) { .historyRow > .historyOptions { visibility: visible; } }
+@media (max-width: 560px) {
+  .suggestions { grid-template-columns: minmax(0, 1fr); }
+  .welcome { padding-top: 25px; }
+  .send { padding-inline: 9px; }
+}

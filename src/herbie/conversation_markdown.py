@@ -8,10 +8,11 @@ from herbie.query_resolution import MEDIUM, continuity
 from herbie.retrieval import Passage
 
 LABEL = re.compile(
-    r"^\[(general|sourced|speculation|conversation)(?:\|([\w -]{1,32}))?\][ \t]*(?:\n[ \t]*)?",
+    r"^\[(general|sourced|quote|speculation|conversation)"
+    r"(?:\|([\w -]{1,32}))?\][ \t]*(?:\n[ \t]*)?",
     re.IGNORECASE,
 )
-REFERENCE = r"(e-[\w-]+|e\d+|\d+|source[ _:-]+\d+)"
+REFERENCE = r"(e-[\w-]+|e\d+(?:-s\d+)?|\d+|source[ _:-]+\d+)"
 REF = re.compile(
     rf"\[\s*{REFERENCE}\s*\]|【\s*{REFERENCE}\s*】|［\s*{REFERENCE}\s*］", re.IGNORECASE
 )
@@ -19,7 +20,7 @@ LINK = re.compile(r"!?\[([^\]\n]*)\]\(\s*[^)\n]*\)")
 URL = re.compile(r"(?i)(?:https?://|www\.)[^\s<>\])]+")
 REASONING = re.compile(r"<(?:think|analysis|reasoning)\b[^>]*>", re.IGNORECASE)
 META_LINE = re.compile(
-    r"(?im)^(\[(?:general|sourced|speculation|conversation)(?:\|[\w-]+)?\])[ \t]*\n[ \t]*\n+"
+    r"(?im)^(\[(?:general|sourced|quote|speculation|conversation)(?:\|[\w-]+)?\])[ \t]*\n[ \t]*\n+"
 )
 BLOCK = re.compile(r"\n[ \t]*\n")
 SENTENCE = re.compile(r"""[.!?]["'”’)*_]*(?=\s|$)""")
@@ -60,6 +61,17 @@ def _split_long(text: str):
         yield text
 
 
+def quote_options(evidence: dict[str, Passage]) -> dict[str, tuple[str, str]]:
+    options = {}
+    for ref, passage in evidence.items():
+        prose = " ".join(passage.content.split())
+        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", prose)
+        for index, sentence in enumerate(sentences[:12], 1):
+            if 24 <= len(sentence) <= 550 and not URL.search(sentence):
+                options[f"{ref}-s{index}"] = (ref, sentence)
+    return options
+
+
 def parse_answer(
     text: str,
     evidence: dict[str, Passage],
@@ -69,6 +81,7 @@ def parse_answer(
     incomplete: bool = False,
     direct: bool = False,
     universe: str | None = None,
+    quotes: dict[str, tuple[str, str]] | None = None,
 ) -> tuple[list[Segment], list[CitationResponse]]:
     def degradation(reason: str) -> None:
         event("verify", "degraded", reason=reason)
@@ -119,9 +132,29 @@ def parse_answer(
             if not label_scope(label) and continuity(prose, None).media == (required_scope,):
                 validated_scope = True
                 break
+
+    def reference_ids(value: str) -> tuple[str, ...]:
+        return tuple(
+            dict.fromkeys(
+                next(part for part in match.groups() if part) for match in REF.finditer(value)
+            )
+        )
+
+    # A stand-alone reference can only continue the immediately preceding explicitly
+    # sourced paragraph. A detached reference never upgrades general prose.
+    attached = []
+    for block in blocks:
+        if attached and reference_ids(block) and not REF.sub("", block).strip():
+            prior = LABEL.match(attached[-1].strip())
+            if prior and prior[1].lower() in {"sourced", "quote"} and not direct:
+                attached[-1] += " " + block.strip()
+                event("verify", "normalized", reason="reference_continuation")
+                continue
+        attached.append(block)
+
     segments: list[Segment] = []
     citations: dict[str, CitationResponse] = {}
-    for block in blocks:
+    for block in attached:
         value = block.strip()
         label = LABEL.match(value)
         basis = label[1].lower() if label else "conversation" if direct else "general"
@@ -134,14 +167,10 @@ def parse_answer(
         value, url_count = URL.subn("", value)
         if link_count or url_count:
             degradation("model_link_removed")
-        raw_refs = tuple(
-            dict.fromkeys(
-                next(part for part in match.groups() if part) for match in REF.finditer(value)
-            )
-        )
+        raw_refs = reference_ids(value)
         value = REF.sub("", value).strip()
-        if not value:
-            degradation("empty_block_removed")
+        if not value and basis != "quote":
+            degradation("orphan_reference_removed" if raw_refs else "empty_block_removed")
             continue
         if required_scope and (not direct or basis != "conversation") and scope != required_scope:
             detected = continuity(value, None)
@@ -158,12 +187,38 @@ def parse_answer(
                 continue
             # The response has an explicit medium anchor. Keep this prose as unverified,
             # without promoting an omitted scope marker into sourced evidence.
+            if basis == "quote":
+                degradation("quote_scope_missing")
+                continue
             if basis == "sourced":
                 basis = "general"
             degradation("missing_scope_marker_retained")
-        refs = tuple(ref for ref in raw_refs if ref in evidence)
-        if len(refs) != len(raw_refs):
-            degradation("unknown_citation_removed")
+        quote = None
+        if basis == "quote":
+            selected = (quotes or {}).get(raw_refs[0]) if len(raw_refs) == 1 else None
+            if selected and not value:
+                ref, quote = selected
+                raw_refs = (ref,)
+            else:
+                quote = " ".join(value.split())
+            refs = tuple(ref for ref in raw_refs if ref in evidence)
+            passage_text = " ".join(evidence[refs[0]].content.split()) if len(refs) == 1 else ""
+            if (
+                direct
+                or len(raw_refs) != 1
+                or not 24 <= len(quote) <= 650
+                or quote not in passage_text
+                or universe
+                or (scope and evidence[refs[0]].continuity != scope)
+            ):
+                degradation("source_quote_rejected")
+                continue
+            value = "> " + quote
+            basis = "sourced"
+        else:
+            refs = tuple(ref for ref in raw_refs if ref in evidence)
+            if len(refs) != len(raw_refs):
+                degradation("unknown_citation_removed")
         if basis == "sourced" and (
             not refs
             or universe
@@ -196,7 +251,8 @@ def parse_answer(
                 attribution=provenance.get("attribution"),
                 attribution_url=provenance.get("attribution_url"),
                 chunk_id=passage.chunk_id,
-                excerpt=passage.content[:1800],
+                excerpt=quote or passage.content[:1800],
+                source_type=provenance.get("source_type"),
             )
         if scope not in MEDIUM and scope != required_scope:
             scope = None

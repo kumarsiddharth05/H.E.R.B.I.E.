@@ -162,6 +162,10 @@ class ApiService:
         target = Target(provider, selected, configuration_issue=route.reason)
         if not route.integrated or selected not in route.models:
             return target
+        if evidence and evidence.failure == "billing":
+            return Target(
+                provider, selected, configuration_issue="Provider reported a billing restriction."
+            )
         pair = f"{provider}:{selected}"
         explicit = {item.strip() for item in env.get("HERBIE_LLM_FREE_TARGETS", "").split(",")}
         if "HERBIE_LLM_FREE_TARGETS" in env and pair not in explicit:

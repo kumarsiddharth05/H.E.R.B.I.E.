@@ -16,5 +16,5 @@ export function Wordmark({ hero = false }: { hero?: boolean }) {
   )
 }
 export function RobotMark() {
-  return <span className={styles.robotMark}><svg width="23" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2v4M5 8l3-3h8l3 3 2 8-4 4H7l-4-4zM6 12h12v4H6z" stroke="currentColor" strokeWidth="1.5"/><path d="M9 12v4m6-4v4M1 11v5m22-5v5" stroke="currentColor" strokeWidth="1.5"/></svg></span>
+  return <img className={styles.robotMark} src={`${import.meta.env.BASE_URL}herbie.svg`} alt="" />;
 }

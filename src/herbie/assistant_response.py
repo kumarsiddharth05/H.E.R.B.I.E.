@@ -29,6 +29,7 @@ class CitationResponse(BaseModel):
     attribution_url: str | None
     chunk_id: str | None = None
     excerpt: str | None = None
+    source_type: str | None = None
 
 
 class ClaimResponse(BaseModel):

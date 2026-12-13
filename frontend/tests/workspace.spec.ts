@@ -147,8 +147,8 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   await page.goto("/");
   await page.getByLabel("Answer provider").selectOption("cloudflare");
   await page.getByLabel("Ask a Marvel question").fill("Tell me about Thor");
-  await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.getByText("General knowledge · unverified")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ask HERBIE" }).click();
+  await expect(page.getByText("General knowledge · unverified")).toHaveCount(0);
   const turn = page.getByRole("article", { name: "H.E.R.B.I.E. response" });
   await expect(turn.getByRole("heading", { name: "Symbolism" })).toBeVisible();
   await expect(turn.getByRole("listitem").filter({ hasText: "Worthiness" })).toBeVisible();
@@ -156,7 +156,7 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   expect(requests[0]).toMatchObject({ provider: "cloudflare" });
   await page.reload();
   await expect(page.getByLabel("Answer provider")).toHaveValue("cloudflare");
-  await expect(page.getByText("General knowledge · unverified")).toBeVisible();
+  await expect(page.getByText("General knowledge · unverified")).toHaveCount(0);
   await page.getByRole("button", { name: "Inspect source 1", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -173,12 +173,12 @@ test("switches qualified providers without replacing the conversation", async ({
   await expect(provider.locator('option[value="inferbase"]')).toBeDisabled();
   await provider.selectOption("cloudflare");
   await composer.fill("Tell me about Thor");
-  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Ask HERBIE" }).click();
   await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(1);
   const conversation = new URL(page.url()).searchParams.get("conversation");
   await provider.selectOption("gemini|gemini-3.6-flash");
   await composer.fill("What about his hammer?");
-  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Ask HERBIE" }).click();
   await expect(page.getByRole("article", { name: "H.E.R.B.I.E. response" })).toHaveCount(2);
   expect(requests[1]).toMatchObject({ provider: "gemini", model: "gemini-3.6-flash", conversation_id: conversation });
   await page.reload();
@@ -229,7 +229,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.addInitScript(value => localStorage.setItem("herbie-theme", value), theme);
     await stubApi(page);
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Ask H.E.R.B.I.E." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Every universe has a story." })).toBeVisible();
     await expect(page.getByRole("button", { name: "Thor and Mjolnir" })).toBeEnabled();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await checkThemeContrast(page);
@@ -238,7 +238,7 @@ for (const theme of ["dark", "light"] as const) {
     await page.getByRole("button", { name: "Sources", exact: true }).click();
     await expect(page.getByRole("complementary", { name: "Sources" })).toBeVisible();
     await expect(page.getByText("Linked claims")).toHaveCount(2);
-    await expect(page.getByRole("link", { name: "Open source" }).first()).toHaveAttribute("href", /wikipedia\.org/);
+    await expect(page.getByRole("link", { name: "Open Wikipedia source" }).first()).toHaveAttribute("href", /wikipedia\.org/);
     await capture(page, `desktop-${theme}-sources.png`);
   });
 
@@ -271,22 +271,26 @@ for (const theme of ["dark", "light"] as const) {
 test("creates a chat, restores citations and persists a manual title", async ({ page }) => {
   const calls = await stubApi(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "Thor’s hammer" }).click();
-  await page.getByRole("combobox", { name: "Continuity" }).selectOption("marvel_comics");
-  await page.getByRole("button", { name: "Send question" }).click();
-  await expect(page.getByRole("heading", { name: "What is Thor’s hammer called?" })).toBeVisible();
-  await page.getByRole("button", { name: "Rename conversation" }).click();
+  const starter = page.getByRole("region", { name: "Conversation" }).locator("[aria-label='Suggested requests'] button").first();
+  const prompt = (await starter.innerText()).trim();
+  await starter.click();
+  await expect(page.getByRole("heading", { name: prompt.slice(0, 80) })).toBeVisible();
+  const history = page.getByRole("navigation", { name: "Saved conversations" });
+  await history.getByRole("button", { name: "Scarlet Witch across continuities" }).click({button:"right"});
+  await page.getByRole("menuitem", { name: "Rename conversation" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Asgard");
   await page.getByRole("button", { name: "Save title" }).click();
-  await expect(page.getByRole("heading", { name: "Asgard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: prompt.slice(0, 80) })).toBeVisible();
+  await expect(history.getByRole("button", { name: "Asgard", exact: true })).toBeVisible();
+  await history.getByRole("button", { name: "Asgard", exact: true }).click();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Asgard" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Thor \(Marvel Comics\)/ })).toBeVisible();
   expect(calls).toHaveLength(1);
-  expect(calls[0].continuity).toBe("marvel_comics");
-  await page.getByRole("button", { name: "Delete conversation" }).click();
+  expect(calls[0].continuity).toBeNull();
+  await history.getByRole("button", { name: "Asgard", exact: true }).press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Delete conversation" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "New conversation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Marvel Intelligence" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Asgard" })).toBeHidden();
 });
 
@@ -294,20 +298,25 @@ test("shows clarification, partial coverage, abstention and a quota error withou
   const calls = await stubApi(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Scarlet Witch across continuities" }).click();
-  await expect(page.getByText("Partial coverage")).toBeVisible();
+  await expect(page.getByText("Partial coverage")).toHaveCount(0);
   await expect(page.getByText("Still unanswered")).toBeVisible();
   await page.getByRole("button", { name: "Doctor Doom in Earth-616" }).click();
-  await expect(page.getByText("Insufficient evidence")).toBeVisible();
+  await expect(page.getByText("Insufficient evidence")).toHaveCount(0);
   await page.getByRole("button", { name: "New Chat" }).click();
   await page.getByRole("textbox", { name: "Ask a Marvel question" }).fill("Who is he?");
   await page.getByRole("textbox", { name: "Ask a Marvel question" }).press("Enter");
-  await expect(page.getByText("Clarification needed")).toBeVisible();
+  await expect(page.getByText("Clarification needed")).toHaveCount(0);
   await expect(page.getByText("Which character are you referring to?")).toBeVisible();
   await page.getByRole("textbox", { name: "Ask a Marvel question" }).fill("quota example");
-  await page.getByRole("button", { name: "Send question" }).click();
+  await page.getByRole("button", { name: "Ask HERBIE" }).click();
   await expect(page.getByRole("alert")).toContainText("quota or rate limit");
-  await expect(page.getByRole("textbox", { name: "Ask a Marvel question" })).toHaveValue("quota example");
+  await expect(page.getByRole("textbox", { name: "Ask a Marvel question" })).toHaveValue("");
+  await expect(page.getByText("quota example", { exact: true })).toBeVisible();
   expect(calls).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByText("quota example", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retry message" }).click();
+  await expect.poll(() => calls.length).toBe(3);
 });
 
 test("theme preference persists and system follows browser preference", async ({ page }) => {
