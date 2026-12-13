@@ -407,7 +407,7 @@
 .toolbar h1 { font-size: 16px; }
 .iconButton { border: 0; background: transparent; border-radius: 4px; }
 .iconButton:hover, .quietButton:hover, .settings:hover { background: var(--hover); }
-.toolbar .selectShell { min-width: 0; flex: 0 1 210px; }
+.toolbar .selectShell { min-width: 0; flex: 0 1 300px; }
 .toolbar .selectShell select { width: 100%; overflow: hidden; padding-inline-start: 12px; text-overflow: ellipsis; }
 .selectShell select, .universeInput { border-radius: 5px; min-height: 36px; }
 .emptyWorkspace { display: flex; }
@@ -438,7 +438,7 @@
 @media (max-width: 900px) {
   .appShell, .appShell:has(.sourcePanel) { display: block; }
   .toolbar { min-height: 58px; padding: 6px 10px; gap: 6px; flex-wrap: wrap; }
-  .toolbar .selectShell { flex-basis: min(34%, 150px); }
+  .toolbar .selectShell { flex-basis: min(58%, 245px); }
   .toolbar h1 { font-size: 14px; }
   .toolbarActions { gap: 0; }
   .toolbarActions .iconButton { width: 34px; }
@@ -466,7 +466,7 @@
 .toolbar .selectShell select { padding-inline-start: 26px; }
 .providerDot { position: absolute; left: 11px; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; background: var(--muted); }
 .providerDot[data-availability="ready"] { background: #03bd91; }
-.providerDot[data-availability="rate_limited"] { background: #da9f40; }
+.providerDot:is([data-availability="rate_limited"], [data-availability="temporarily_unavailable"]) { background: #da9f40; }
 
 
 /* Conversation workspace refinements */
@@ -505,3 +505,14 @@
   .welcome { padding-top: 25px; }
   .send { padding-inline: 9px; }
 }
+
+
+.modelsLink { margin: 0 16px 16px; padding: 10px; border: 1px solid var(--line); border-radius: 5px; background: transparent; text-align: left; }
+.modelSettings { padding: 0 16px 16px; overflow-y: auto; }
+.modelSettings > p { color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.modelSettings h3 { color: var(--muted); font-size: .8125rem; font-weight: 600; margin: 18px 0 4px; }
+.modelTrial { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
+.modelTrial strong, .modelTrial small { display: block; }
+.modelTrial small { margin-top: 3px; color: var(--muted); }
+.modelTrial button { border: 1px solid var(--line); }
+.modelTrial button:disabled { opacity: .55; }

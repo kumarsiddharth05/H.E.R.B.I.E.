@@ -101,6 +101,17 @@ class ErrorResponse(BaseModel):
 
 class ProviderModelOption(BaseModel):
     id: str
+    label: str | None = None
+    standalone_verified: bool = False
+    standalone_latency_seconds: float | None = None
+    application_qualified: bool = False
+    experimental: bool = False
+    reasoning_control: str | None = None
+    decide_tokens: int | None = None
+    compose_tokens: tuple[int, int, int] | None = None
+    stage_timeout_seconds: int | None = None
+    upstream_streaming: bool = False
+    returned_model: str | None = None
     available: bool
     availability_state: str
     cooldown_seconds: int = 0
@@ -155,6 +166,7 @@ class ChatRequest(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=120)
 
     regenerate_message_id: UUID4 | None = None
+    qualify_model: bool = False
 
     @field_validator("message")
     @classmethod

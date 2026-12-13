@@ -23,8 +23,11 @@ def configure_local(
         elif pilot.is_file() and not Path("data/knowledge.sqlite").is_file():
             os.environ["HERBIE_API_KNOWLEDGE_DB"] = str(pilot)
 
-    if prefer_expanded_corpus and not env.get("HERBIE_API_UPSTREAM_TIMEOUT"):
-        os.environ["HERBIE_API_UPSTREAM_TIMEOUT"] = "28"
+    if prefer_expanded_corpus:
+        if not env.get("HERBIE_API_UPSTREAM_TIMEOUT"):
+            os.environ["HERBIE_API_UPSTREAM_TIMEOUT"] = "50"
+        if not env.get("HERBIE_API_REQUEST_TIMEOUT"):
+            os.environ["HERBIE_API_REQUEST_TIMEOUT"] = "110"
 
     if offline:
         os.environ.update(

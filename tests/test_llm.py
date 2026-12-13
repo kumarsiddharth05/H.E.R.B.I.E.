@@ -464,3 +464,56 @@ def test_openrouter_ultra_accepts_prompt_json_without_native_schema():
         rejected = generate(replace(structured, mode="native"), targets)
     assert rejected.error.code == "unsupported_feature"
     assert not rejected.attempts[0].requested
+
+
+def test_gemma_prompt_mode_and_verified_thought_extraction():
+    def handler(request):
+        body = json.loads(request.content)
+        assert request.url.path.endswith("/gemma-4-31b-it:generateContent")
+        assert "systemInstruction" not in body
+        assert "responseMimeType" not in body["generationConfig"]
+        assert len(body["contents"][0]["parts"]) >= 2
+        return httpx.Response(
+            200,
+            json={
+                "modelVersion": "gemma-4-31b-it",
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "parts": [
+                                {"text": "reasoning", "thought": True},
+                                {"text": '{"label":"amber"}'},
+                            ]
+                        },
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 5,
+                    "candidatesTokenCount": 2,
+                    "thoughtsTokenCount": 10,
+                    "totalTokenCount": 17,
+                },
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        request = replace(TEXT, mode="prompt", schema=SCHEMA)
+        result = generate(
+            request, [Target("gemini", "gemma-4-31b-it", GeminiProvider(client, KEY))]
+        )
+    assert result.content == {"label": "amber"}
+    assert result.usage.output_tokens == 12
+
+
+def test_openrouter_blocks_byok_cost_without_fallback():
+    def handler(_):
+        return httpx.Response(200, json={**groq_reply(), "usage": {"cost": 0, "is_byok": True}})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = generate(
+            TEXT,
+            [Target("openrouter", OPENROUTER_ULTRA, OpenRouterProvider(client, KEY))],
+            retries=0,
+        )
+    assert result.error.code == "billing" and len(result.attempts) == 1

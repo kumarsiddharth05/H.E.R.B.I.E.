@@ -21,10 +21,16 @@ export function useWorkspace() {
   const [draft, setDraft] = useState("");
   const [failed, setFailed] = useState<FailedTurn | null>(() => loadFailure());
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [selection, setSelection] = useState(() => {
+  const [selection, setSelected] = useState(() => {
     const saved = localStorage.getItem("herbie-v2-provider") ?? "groq";
     return isProvider(saved.split("|")[0]) ? saved : "groq";
   });
+  const [trial, setTrial] = useState("");
+  const qualifying = trial === selection;
+  function setSelection(value: string, test = false) {
+    setTrial(test ? value : "");
+    setSelected(value);
+  }
   const [selectedProvider, model] = selection.split("|");
   const provider: Provider = isProvider(selectedProvider) ? selectedProvider : "groq";
   useEffect(() => {
@@ -32,7 +38,10 @@ export function useWorkspace() {
   }, [selection]);
   const [pending, setPending] = useState("");
   const providerInfo = capabilities?.providers.find(option => option.id === provider);
-  const providerOption = providerInfo?.models?.find(option => option.id === (model || providerInfo?.model)) ?? providerInfo;
+  const activeModel = providerInfo?.models?.find(option => option.id === (model || providerInfo?.model));
+  const providerOption = activeModel ?? providerInfo;
+  const canSend = providerOption?.available !== false
+    && (activeModel?.application_qualified !== false || qualifying);
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -126,7 +135,7 @@ export function useWorkspace() {
 
   async function send(followup?: string, retry = false) {
     const question = (retry ? failed?.question : followup ?? draft)?.trim();
-    if (!question || operation.current || (failed && !retry) || providerOption?.available === false) return;
+    if (!question || operation.current || (failed && !retry) || !canSend) return;
     if (new TextEncoder().encode(question).length > 8191) {
       setNotice("The question exceeds the message size limit.");
       return;
@@ -160,12 +169,17 @@ export function useWorkspace() {
           setList(old => [created, ...old]);
         }
         result = await api.chat(id, question, null, capabilities?.engine === "v2" ? provider : undefined,
-          capabilities?.engine === "v2" ? model : undefined);
+          capabilities?.engine === "v2" ? model : undefined, undefined, qualifying);
       } catch (error) {
         if (capabilities?.engine === "v2") void api.capabilities().then(setCapabilities).catch(() => {});
         saveFailure(id, { question, previousId, reconcile: !(error instanceof ApiError) || [409, 504].includes(error.status) });
         setPending("");
         throw error;
+      } finally {
+        if (qualifying) {
+          setTrial("");
+          void api.capabilities().then(setCapabilities).catch(() => {});
+        }
       }
       saveFailure(id, null);
       try {
@@ -191,7 +205,7 @@ export function useWorkspace() {
   async function regenerate(messageId: string) {
     const user = messages.at(-2);
     if (!current || user?.role !== "user" || messages.at(-1)?.id !== messageId
-      || capabilities?.engine !== "v2" || providerOption?.available === false) return;
+      || capabilities?.engine !== "v2" || !canSend || qualifying) return;
     const id = current.id;
     await run("regenerating", async () => {
       try {
@@ -249,7 +263,7 @@ export function useWorkspace() {
 
   return {
     regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, pending, failed, transcriptRef,
-    setDraft, capabilities, providerOption, selection, setSelection, start, open, send, rename, remove, older,
+    setDraft, capabilities, providerOption, selection, setSelection, qualifying, canSend, start, open, send, rename, remove, older,
     dismissFailure: () => { saveFailure(current?.id, null); setNotice(""); },
     retry: () => send(undefined, true),
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),

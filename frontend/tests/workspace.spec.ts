@@ -57,7 +57,8 @@ async function stubApi(page: Page, v2 = false) {
       ...answer, status: "insufficient", citations: [], claims: [], continuity: null, abstained: true,
     })],
   ]);
-  const chat: { message: string; continuity: string | null }[] = [];
+  const chat: { message: string; continuity: string | null; qualify_model?: boolean }[] = [];
+  let flashLiteQualified = false;
   const pagination = (total: number) => ({ total, limit: 50, offset: 0, next_offset: null });
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
@@ -74,7 +75,10 @@ async function stubApi(page: Page, v2 = false) {
           { id: "gemini", model: "gemini-3.8-flash", available: true, qualification: "qualified", cooldown_seconds: 0,
             models: [
               { id: "gemini-3.8-flash", available: true, availability_state: "ready", reason: "" },
-              { id: "gemini-3.6-flash", available: true, availability_state: "unverified", reason: "Free route trial." },
+              { id: "gemini-3.6-flash", available: true, availability_state: "ready", reason: "" },
+              { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", available: true,
+                standalone_verified: true, application_qualified: flashLiteQualified,
+                availability_state: flashLiteQualified ? "ready" : "qualification_pending", reason: "" },
             ],
           },
         ],
@@ -84,6 +88,7 @@ async function stubApi(page: Page, v2 = false) {
     if (path === "/api/v1/chat") {
       const payload = request.postDataJSON();
       chat.push(payload);
+      if (payload.qualify_model && payload.model === "gemini-3.1-flash-lite") flashLiteQualified = true;
       if (payload.message.includes("quota")) {
         await route.fulfill({ status: 429, json: { error: { code: "provider_rate_limit", message: "Quota exhausted" } } });
         return;
@@ -159,9 +164,13 @@ test("V2 persists segments and selects a provider explicitly", async ({ page }) 
   await expect(page.getByText("General knowledge · unverified")).toHaveCount(0);
   await page.getByRole("button", { name: "Inspect source 1", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close sources", exact: true }).click();
+  const response = page.waitForResponse(res =>
+    res.request().method() === "POST" && res.url().endsWith("/api/v1/chat")
+  );
   await page.getByRole("button", { name: "Compare the adaptations" }).click();
-  await expect.poll(() => requests.length).toBe(2);
+  expect((await response).ok()).toBe(true);
+  expect(requests).toHaveLength(2);
   expect(requests[1]).toMatchObject({ message: "Compare the adaptations", provider: "cloudflare", conversation_id: requests[0].conversation_id });
 });
 
@@ -170,7 +179,7 @@ test("switches qualified providers without replacing the conversation", async ({
   await page.goto("/");
   const provider = page.getByLabel("Answer provider");
   const composer = page.getByLabel("Ask a Marvel question");
-  await expect(provider.locator('option[value="inferbase"]')).toBeDisabled();
+  await expect(provider.locator('option[value="inferbase"]')).toHaveCount(0);
   await provider.selectOption("cloudflare");
   await composer.fill("Tell me about Thor");
   await page.getByRole("button", { name: "Ask HERBIE" }).click();
@@ -331,4 +340,27 @@ test("theme preference persists and system follows browser preference", async ({
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
   await page.getByRole("button", { name: "System theme" }).click();
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
+});
+
+
+test("pending routes require explicit model testing and then enter their provider group", async ({ page }) => {
+  const calls = await stubApi(page, true);
+  await page.goto("/");
+  const provider = page.getByLabel("Answer provider");
+  await expect(provider.locator('option[value="gemini|gemini-3.1-flash-lite"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Model settings" }).click();
+  const trial = page.getByRole("dialog", { name: "Model settings" });
+  await expect(trial.getByText("Gemini 3.1 Flash-Lite")).toBeVisible();
+  await trial.getByRole("button", { name: "Test", exact: true }).click();
+  const input = page.getByRole("textbox", { name: "Ask a Marvel question" });
+  await input.fill("What is Thor's hammer called?");
+  await input.press("Enter");
+  await expect(page.getByRole("article")).toBeVisible();
+  expect(calls[0]?.qualify_model).toBe(true);
+  await expect(provider.locator('optgroup[label="Google Gemini"] option[value="gemini|gemini-3.1-flash-lite"]')).toHaveCount(1);
+  await input.fill("Who can wield it?");
+  await input.press("Enter");
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]?.qualify_model).toBeUndefined();
 });

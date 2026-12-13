@@ -47,6 +47,7 @@ def configured_targets(
     provider: str | None = None,
     model: str | None = None,
     fallback: bool | None = None,
+    v3_models: bool = False,
 ) -> tuple[Target, ...]:
     order = [
         name.strip() for name in env.get("HERBIE_LLM_PROVIDER_ORDER", "").split(",") if name.strip()
@@ -79,12 +80,19 @@ def configured_targets(
             if name == primary and model is not None
             else env.get(f"HERBIE_{name.upper()}_MODEL", default_model)
         ).strip()
-        key = env.get(key_name, "").strip()
+        key = (
+            (env.get("GROQ_GPT_OSS_120B_API_KEY") or env.get(key_name, "")).strip()
+            if name == "groq"
+            else env.get(key_name, "").strip()
+        )
         account = env.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         issue = None
         if not selection:
             issue = f"Set HERBIE_{name.upper()}_MODEL to an explicit model ID"
-        elif name == "cloudflare" and selection != CLOUDFLARE_GPT_OSS:
+        elif name == "cloudflare" and selection not in (
+            CLOUDFLARE_GPT_OSS,
+            "@cf/openai/gpt-oss-20b" if v3_models else CLOUDFLARE_GPT_OSS,
+        ):
             issue = "Cloudflare requires the exact Workers AI GPT-OSS 120B model ID"
         elif name == "sambanova" and selection != SAMBANOVA_GPT_OSS:
             issue = "SambaNova requires the exact GPT-OSS 120B model ID"
@@ -94,7 +102,11 @@ def configured_targets(
             r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?(?::free)?", selection
         ):
             issue = "Configured model identifier has an invalid form"
-        elif excluded_model(selection):
+        elif excluded_model(selection) and not (
+            v3_models
+            and (name, selection)
+            in {("groq", "openai/gpt-oss-20b"), ("cloudflare", "@cf/openai/gpt-oss-20b")}
+        ):
             issue = "Only the 120B GPT-OSS variant is in scope"
         elif name == "openrouter" and not selection.endswith(":free"):
             issue = "OpenRouter requires an explicit :free model ID"

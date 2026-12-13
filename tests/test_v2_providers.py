@@ -245,3 +245,38 @@ def test_cloudflare_stays_manual_with_exact_approved_model(tmp_path, monkeypatch
         option for option in service.capabilities().providers if option.id == "cloudflare"
     )
     assert cloudflare.available and cloudflare.qualification == "manual_preview"
+
+
+def test_v3_exact_registry_and_capability_states(tmp_path, monkeypatch):
+    from herbie.provider_registry import MODELS, ROUTES, save_evidence
+
+    assert len(MODELS) == 17
+    assert all(model in ROUTES[provider].models for provider, model in MODELS)
+    env = {
+        "GROQ_GPT_OSS_120B_API_KEY": "owned-free-groq",
+        "NVIDIA_API_KEY": "owned-free-nim",
+        "HERBIE_V2_QUALIFICATIONS": str(tmp_path / "qualifications.json"),
+    }
+    monkeypatch.setattr("herbie.api_service.environment", lambda: env)
+    model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    service = ApiService(ApiSettings(engine="v2", conversation_db=tmp_path / "chat.sqlite"))
+    save_evidence(
+        env,
+        "nvidia",
+        Evidence(
+            model=model,
+            free_confirmed=True,
+            credential_fingerprint=credential_fingerprint(env, "nvidia"),
+        ),
+    )
+    with TestClient(create_app(service=service)) as api:
+        config = api.get("/api/v1/capabilities").json()
+        nvidia = next(row for row in config["providers"] if row["id"] == "nvidia")
+        lightning = next(row for row in nvidia["models"] if row["id"] == model)
+        assert lightning["standalone_verified"] and not lightning["application_qualified"]
+        assert lightning["available"] and lightning["decide_tokens"] == 4096
+        denied = api.post(
+            "/api/v1/chat", json={"message": "Who is Doom?", "provider": "nvidia", "model": model}
+        )
+        assert denied.status_code == 409
+        assert denied.json()["error"]["code"] == "model_qualification_required"

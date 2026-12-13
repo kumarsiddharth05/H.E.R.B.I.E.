@@ -23,6 +23,10 @@ META_LINE = re.compile(
     r"(?im)^(\[(?:general|sourced|quote|speculation|conversation)(?:\|[\w-]+)?\])[ \t]*\n[ \t]*\n+"
 )
 BLOCK = re.compile(r"\n[ \t]*\n")
+MARKER_BOUNDARY = re.compile(
+    r"(?im)(?<!\n)\n(?=[ \t]*\[(?:general|sourced|quote|speculation|conversation)"
+    r"(?:\|[\w -]{1,32})?\](?:[ \t]|$))"
+)
 SENTENCE = re.compile(r"""[.!?]["'”’)*_]*(?=\s|$)""")
 
 
@@ -99,7 +103,7 @@ def parse_answer(
         return [], []
     # A marker on its own line belongs to the following paragraph.
     text = META_LINE.sub(r"\1\n", text.strip())
-    blocks = BLOCK.split(text)
+    blocks = BLOCK.split(MARKER_BOUNDARY.sub("\n\n", text))
     expanded_reply = direct and (len(text) > 240 or len(blocks) > 1)
     if expanded_reply:
         degradation("direct_reply_basis_downgraded")

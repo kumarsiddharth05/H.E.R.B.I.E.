@@ -9,7 +9,7 @@ from evaluation.stage_venom import ArticleText
 from herbie.api import create_app
 from herbie.api_models import ApiSettings
 from herbie.api_service import ApiService
-from herbie.conversation_markdown import parse_answer
+from herbie.conversation_markdown import parse_answer, quote_options
 from herbie.index_corpus import point_id
 from herbie.llm import LLMError, ProviderResponse, Target, Usage
 from herbie.llm_providers import CLOUDFLARE_GPT_OSS, CloudflareProvider
@@ -425,3 +425,64 @@ def test_explicit_quote_selects_a_request_local_sentence_through_compose(vertica
     assert result["answer"] == "> " + hit().text
     saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
     assert saved["response"]["citations"] == result["citations"]
+
+
+def test_compose_keeps_prose_and_resolves_quote_marker_after_single_newline():
+    source = passage(hit(), 1, 1)
+    assert source is not None
+    evidence = {"e1": source}
+    options = quote_options(evidence)
+    ref = next(iter(options))
+    segments, citations = parse_answer(
+        f"[general] The sources distinguish different hosts.  \n[quote] [{ref}]\n[quote] [e9-s1]",
+        evidence,
+        None,
+        lambda *args, **kwargs: None,
+        quotes=options,
+    )
+    assert len(segments) == 2
+    assert segments[0].refs == () and "[" not in segments[0].text
+    assert segments[1].text == "> " + source.content
+    assert [citation.id for citation in citations] == ["e1"]
+
+
+def test_successful_manual_trial_persists_qualification(tmp_path, vertical, monkeypatch):
+    from herbie.provider_registry import Evidence, credential_fingerprint, save_evidence
+
+    api, model, _, service = vertical
+    route = "gemini-3.6-flash"
+    env = {
+        "GEMINI_API_KEY": "owned-free-gemini",
+        "HERBIE_V2_QUALIFICATIONS": str(tmp_path / "trials.json"),
+    }
+    monkeypatch.setattr("herbie.api_service.environment", lambda: env)
+    save_evidence(
+        env,
+        "gemini",
+        Evidence(
+            model=route,
+            free_confirmed=True,
+            credential_fingerprint=credential_fingerprint(env, "gemini"),
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "model_target",
+        lambda client, env, provider, selected: Target(provider, selected, model),
+    )
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses += [search("Venom", depth="brief"), "[general] Eddie Brock hosted Venom."]
+    payload = {
+        "conversation_id": thread,
+        "message": "Who hosted Venom?",
+        "provider": "gemini",
+        "model": route,
+    }
+    denied = api.post("/api/v1/chat", json=payload)
+    assert denied.status_code == 409 and not model.calls
+    response = api.post("/api/v1/chat", json={**payload, "qualify_model": True})
+    assert response.status_code == 200 and len(model.calls) == 2
+    other = ApiService(service.settings)
+    row = next(p for p in other.capabilities().providers if p.id == "gemini")
+    qualified = next(m for m in row.models if m.id == route)
+    assert qualified.application_qualified and qualified.available

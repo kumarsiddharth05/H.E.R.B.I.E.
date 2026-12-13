@@ -1,14 +1,14 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "./Icon";
-import { api, providerNames, type Conversation } from "./api";
+import { api, providerNames, type Conversation, type ModelOption } from "./api";
 import { Wordmark } from "./Brand";
 import { SourceList, TranscriptMessage, type SourceSelection } from "./Transcript";
 import { conversationTitle, useWorkspace } from "./useWorkspace";
 import styles from "./workspace.module.css";
 
 type Theme = "system" | "light" | "dark";
-type Panel = "history" | "sources" | "rename" | "delete" | "settings";
+type Panel = "history" | "sources" | "rename" | "delete" | "settings" | "models";
 
 function getTheme(): Theme {
   const value = localStorage.getItem("herbie-theme");
@@ -275,6 +275,48 @@ export function App() {
       </div>
     </div>;
 
+  const modelProviders = ws.capabilities?.providers.flatMap(provider => {
+    const models: ModelOption[] = provider.models?.length ? provider.models : [{
+      id: provider.model ?? "", available: provider.available,
+      availability_state: provider.availability_state ?? (provider.available ? "ready" : "unverified"),
+      reason: provider.reason ?? "",
+      application_qualified: provider.available,
+    }];
+    const relevant = models.filter(model =>
+      model.standalone_verified ?? (provider.available && !["sambanova", "inferbase", "ovhcloud"].includes(provider.id))
+    );
+    return relevant.length ? [{
+      name: provider.label || providerNames[provider.id],
+      choices: relevant.map(model => ({
+        ...model, label: model.label || (model.id || providerNames[provider.id]),
+        value: model.id === provider.model || !model.id ? provider.id : `${provider.id}|${model.id}`,
+      })),
+    }] : [];
+  }) ?? [];
+  const normal = (model: ModelOption) => (model.application_qualified ?? model.available) && !model.experimental;
+  const currentGroup = modelProviders.find(group => group.choices.some(model => model.value === ws.selection));
+  const selectedModel = currentGroup?.choices.find(model => model.value === ws.selection);
+  const trials = modelProviders.filter(group => group.choices.some(model => !normal(model)));
+  const modelSettings = <div className={styles.modelSettings}>
+    <p>Test a free route with one saved conversation turn. Decide and Compose must both finish before the model is qualified.</p>
+    {trials.map(group => <section key={group.name} aria-label={group.name}>
+      <h3>{group.name}</h3>
+      {group.choices.filter(model => !normal(model)).map(model => <div className={styles.modelTrial} key={model.value}>
+        <div><strong>{model.label}</strong><small>{model.experimental ? "Experimental · " : ""}{
+          model.application_qualified ? "Qualified" :
+          model.availability_state === "qualification_pending" ? "Standalone verified · app test pending"
+            : model.availability_state.replaceAll("_", " ")
+        }</small>{!model.available && model.reason && <small>{model.reason}</small>}</div>
+        <button className={styles.quietButton} disabled={busy || !model.available} onClick={() => {
+          ws.setSelection(model.value, !model.application_qualified);
+          setPanel(null);
+          if (!model.application_qualified) requestAnimationFrame(() => textarea.current?.focus());
+        }}>{model.application_qualified ? "Select" : "Test"}</button>
+      </div>)}
+    </section>)}
+    {!trials.length && <p>There are no pending models.</p>}
+  </div>;
+
   return <main className={`${styles.appShell} ${collapsed ? styles.collapsed : ""}`}>
     <aside className={styles.sidebar}>
       <div className={styles.wordmark}>
@@ -289,28 +331,25 @@ export function App() {
         <button className={`${styles.iconButton} ${styles.mobileOnly}`} onClick={() => showPanel("history")} aria-label="Open conversation history"><Icon name="menu" /></button>
         <div className={styles.toolbarTitle}><h1>{empty ? "Marvel Intelligence" : currentTitle}</h1></div>
         {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
-              <span className={styles.providerDot} data-availability={ws.providerOption?.availability_state} aria-hidden="true" />
-              <select aria-label="Answer provider" disabled={busy} value={ws.selection}
-                title={`${ws.selection.replace("|", " · ")} · ${ws.providerOption?.availability_state?.replaceAll("_", " ") ?? "unverified"}`}
-                aria-describedby={ws.providerOption?.reason ? "provider-state" : undefined}
-                onChange={event => ws.setSelection(event.target.value)}>
-                {ws.capabilities.providers.flatMap(option => {
-                  const choices = option.models?.length ? option.models : [{
-                    id: option.model ?? "", available: option.available,
-                    availability_state: option.availability_state ?? (option.available ? "ready" : "unverified"),
-                    reason: option.reason ?? "",
-                  }];
-                  return choices.map(choice => {
-                    const value = choice.id === option.model || !choice.id ? option.id : `${option.id}|${choice.id}`;
-                    const name = option.label || providerNames[option.id];
-                    const state = choice.availability_state.replaceAll("_", " ");
-                    return <option key={value} value={value} disabled={!choice.available} title={choice.reason}>
-                      {name}{choice.id && ` · ${choice.id}`} · {state}
-                    </option>;
-                  });
-                })}
-              </select><Icon name="chevron" size={14} />
-            </div>}
+          <span className={styles.providerDot} data-availability={ws.providerOption?.availability_state} aria-hidden="true" />
+          <select aria-label="Answer provider" disabled={busy} value={ws.selection}
+            title={selectedModel ? `${currentGroup?.name} · ${selectedModel.label}` : "Choose a model"}
+            aria-describedby={ws.providerOption?.reason || ws.qualifying ? "provider-state" : undefined}
+            onChange={event => ws.setSelection(event.target.value)}>
+            {(!selectedModel || !normal(selectedModel)) && <option value={ws.selection} disabled>
+              {selectedModel ? `${currentGroup?.name} · ${selectedModel.label}` : "Choose a qualified model"}
+            </option>}
+            {modelProviders.map(group => {
+              const choices = group.choices.filter(normal);
+              return choices.length > 0 && <optgroup key={group.name} label={group.name}>
+                {choices.map(model => <option key={model.value} value={model.value} disabled={!model.available} title={model.reason}>
+                  {model.value === ws.selection && model.label !== group.name ? `${group.name} · ` : ""}
+                  {model.label}{model.availability_state === "rate_limited" ? " · Rate limited" : ""}
+                </option>)}
+              </optgroup>;
+            })}
+          </select><Icon name="chevron" size={14} />
+        </div>}
       </header>
       <div className={`${styles.transcript} ${empty ? styles.emptyTranscript : ""}`} ref={ws.transcriptRef} onScroll={event => {
         const region = event.currentTarget;
@@ -324,12 +363,12 @@ export function App() {
           {ws.messageOffset !== null && <button className={styles.quietButton} onClick={() => void ws.older()} disabled={busy}>Load earlier messages</button>}
           {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} follow={busy || ws.failed ? undefined : submit}
             regenerate={!busy && ws.capabilities?.engine === "v2" && message.id === latestId
-              && ws.providerOption?.available !== false ? () => void ws.regenerate(message.id) : undefined} />)}
+              && ws.canSend && !ws.qualifying ? () => void ws.regenerate(message.id) : undefined} />)}
           {ws.work === "regenerating" && <p className={styles.waiting} role="status"><span /> Regenerating the latest reply…</p>}
           {ws.failed && !ws.pending && <div className={styles.pendingTurn}>
             <div className={styles.userTurn}><p>{ws.failed.question}</p></div>
             <div className={styles.failedActions}><span>HERBIE couldn’t finish this reply.</span>
-              <button className={styles.quietButton} disabled={busy || ws.providerOption?.available === false} onClick={() => void ws.retry()}>Retry message</button>
+              <button className={styles.quietButton} disabled={busy || !ws.canSend} onClick={() => void ws.retry()}>Retry message</button>
               <button className={styles.quietButton} disabled={busy} onClick={ws.dismissFailure}>Dismiss</button>
             </div>
           </div>}
@@ -350,16 +389,18 @@ export function App() {
             onChange={event => ws.setDraft(event.target.value)}
             onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!busy && ws.draft.trim()) submit(); } }} />
           <button className={styles.send} type="submit"
-            disabled={busy || Boolean(ws.failed) || !ws.draft.trim() || ws.providerOption?.available === false}>
+            disabled={busy || Boolean(ws.failed) || !ws.draft.trim() || !ws.canSend}>
             Ask HERBIE <Icon name="arrow" size={18} />
           </button>
-          {ws.providerOption?.reason && <small id="provider-state">{ws.providerOption.reason}</small>}
+          {(ws.qualifying || ws.providerOption?.reason) && <small id="provider-state">
+            {ws.qualifying ? "The next message will test this model." : ws.providerOption?.reason}
+          </small>}
         </form>
       </div>
       {empty && <div className={styles.suggestions} aria-label="Suggested requests">
         {suggestions.slice(suggestionGroup * 4, suggestionGroup * 4 + 4).map(question =>
           <button className={styles.suggestion} key={question}
-            disabled={busy || ws.providerOption?.available === false} onClick={() => submit(question)}>
+            disabled={busy || !ws.canSend} onClick={() => submit(question)}>
             {question} <Icon name="arrow" size={17} />
           </button>)}
       </div>}
@@ -370,7 +411,13 @@ export function App() {
         <button className={styles.iconButton} onClick={closeSources} aria-label="Close sources"><Icon name="close" /></button></div>
       <SourceList selection={sources} />
     </aside>}
-    {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}</Modal>}
+    {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}
+      {ws.capabilities?.engine === "v2" && <button className={styles.modelsLink} onClick={() => setPanel("models")}>
+        Model settings
+      </button>}
+    </Modal>}
+    {panel === "models" && <Modal panel="models" title="Model settings" close={() => setPanel(null)}
+      busy={false} opener={opener.current}>{modelSettings}</Modal>}
     {panel === "history" && <Modal panel="history" title="H.E.R.B.I.E." menuOpen={Boolean(contextMenu)} close={() => { setPanel(null); setContextMenu(null); }} busy={false} opener={opener.current}>{history}{menu}</Modal>}
     {sources && !wide && <Modal panel="sources" title="Sources" close={closeSources} busy={false} opener={opener.current}><SourceList selection={sources} /></Modal>}
     {panel === "rename" && <Modal panel="rename" title="Rename conversation" close={() => setPanel(null)} busy={busy} opener={opener.current}>

@@ -38,7 +38,7 @@ class GenerationRequest:
     timeout: float = 20
     mode: OutputMode = "text"
     schema: dict | None = None
-    reasoning_effort: Literal["low", "medium", "high"] | None = None
+    reasoning_effort: Literal["low", "medium", "high", "minimal", "none"] | None = None
     allow_partial_text: bool = False
 
 

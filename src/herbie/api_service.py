@@ -31,7 +31,16 @@ from herbie.llm import Target
 from herbie.llm_config import configured_targets, environment
 from herbie.llm_providers import OVH_FREE_OLALA, InferbaseProvider, OvhFreeProvider
 from herbie.model_first import ProviderBudget, TurnFailure, converse
-from herbie.provider_registry import ROUTES, qualification, v2_environment
+from herbie.provider_registry import (
+    BASELINE_MODELS,
+    MODELS,
+    ROUTES,
+    Evidence,
+    credential_fingerprint,
+    qualification,
+    save_evidence,
+    v2_environment,
+)
 from herbie.query_resolution import registry, resolve
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
@@ -191,12 +200,17 @@ class ApiService:
             return Target(provider, selected, InferbaseProvider(client, key))
         if provider == "openrouter":
             free = selected.endswith(":free")
-        if not free and not (provider in {"cloudflare", "gemini", "nvidia"} and pair in explicit):
+        if not free and not ((provider, selected) in MODELS and pair in explicit):
             return target
         mapped = v2_environment(env, provider)
         mapped["HERBIE_LLM_FREE_TARGETS"] = pair
         return configured_targets(
-            client, mapped, provider=provider, model=selected, fallback=False
+            client,
+            mapped,
+            provider=provider,
+            model=selected,
+            fallback=False,
+            v3_models=(provider, selected) in MODELS,
         )[0]
 
     def capabilities(self) -> Capabilities:
@@ -220,12 +234,20 @@ class ApiService:
                         else self.model_target(client, env, provider, selected)
                     )
                     evidence = qualification(env, provider, selected)
+                    profile = MODELS.get((provider, selected))
+                    qualified = bool(
+                        evidence
+                        and (
+                            evidence.application_qualified
+                            or ((provider, selected) in BASELINE_MODELS and evidence.compatible)
+                        )
+                    )
                     cooldown = max(runtime_cooldown, evidence.cooldown() if evidence else 0)
                     with self.diagnostics_lock:
                         seen = self.provider_observations.get((provider, selected), {}).copy()
                     failure = seen.get("failure", evidence.failure if evidence else None)
                     available = target.adapter is not None
-                    verified = provider == "cloudflare" or bool(evidence and evidence.compatible)
+                    verified = qualified if profile else bool(evidence and evidence.compatible)
                     verified |= bool(seen.get("decide") and seen.get("compose"))
                     if provider == "ovhcloud" and selected != OVH_FREE_OLALA:
                         status, reason = "billing_required", route.reason
@@ -251,8 +273,13 @@ class ApiService:
                         reason = (
                             "The last provider attempt failed. You can retry or switch manually."
                         )
-                    elif available and verified:
+                    elif available and qualified:
                         status, reason = "ready", ""
+                    elif available and profile:
+                        status, reason = (
+                            "qualification_pending",
+                            "Select this model for an explicit test turn.",
+                        )
                     else:
                         status = "unverified"
                         reason = (
@@ -262,13 +289,28 @@ class ApiService:
                     models.append(
                         ProviderModelOption(
                             id=selected,
+                            label=profile.label if profile else None,
+                            standalone_verified=profile is not None,
+                            standalone_latency_seconds=profile.latency if profile else None,
+                            application_qualified=qualified,
+                            experimental=bool(profile and profile.experimental),
+                            reasoning_control=profile.reasoning or None if profile else None,
+                            decide_tokens=profile.decide if profile else None,
+                            compose_tokens=profile.compose if profile else None,
+                            stage_timeout_seconds=min(
+                                profile.timeout, int(self.settings.upstream_timeout)
+                            )
+                            if profile
+                            else None,
+                            upstream_streaming=bool(profile and profile.streaming),
+                            returned_model=seen.get("returned_model"),
                             available=available
                             and cooldown == 0
                             and status not in {"authentication_required", "billing_required"},
                             availability_state=status,
                             reason=reason,
                             cooldown_seconds=cooldown,
-                            routing_mode=route.routing_mode,
+                            routing_mode=profile.routing if profile else route.routing_mode,
                             compatibility="verified" if verified else "unverified",
                             answer_quality=(
                                 evidence.answer_quality
@@ -366,6 +408,7 @@ class ApiService:
         provider = request.provider or "groq"
         selected = request.model or ROUTES[provider].model
         trace = uuid4().hex[:12]
+        phases: set[str] = set()
 
         def event(phase: str, outcome: str, **metadata):
             record = {
@@ -377,6 +420,8 @@ class ApiService:
                 "outcome": outcome,
                 **metadata,
             }
+            if outcome == "ok":
+                phases.add(phase)
             path = self.settings.conversation_db.with_suffix(".v2-diagnostics.jsonl")
             try:
                 with self.diagnostics_lock:
@@ -386,6 +431,8 @@ class ApiService:
                             latency_ms=metadata.get("latency_ms"),
                             quota_headers=metadata.get("quota_headers", {}),
                         )
+                        if returned := metadata.get("returned_model"):
+                            observed["returned_model"] = returned
                     if phase in {"decide", "compose"} and outcome in {"ok", "partial_output"}:
                         observed[phase] = True
                     if phase == "turn":
@@ -415,6 +462,27 @@ class ApiService:
                     "provider_configuration",
                     target.configuration_issue or "The selected provider is not configured.",
                 )
+            model_key = (provider, selected)
+            ordinary = model_key in BASELINE_MODELS or bool(
+                evidence and evidence.application_qualified
+            )
+            if model_key in MODELS and not ordinary and not request.qualify_model:
+                raise ApiError(
+                    409,
+                    "model_qualification_required",
+                    "Select this route for a qualification turn in model settings.",
+                )
+            if request.qualify_model and (model_key not in MODELS or not snapshot or replaced):
+                raise ApiError(
+                    422,
+                    "qualification_turn_required",
+                    "Qualification requires a new turn in a saved conversation.",
+                )
+            proof = evidence or Evidence(
+                model=selected,
+                credential_fingerprint=credential_fingerprint(env, provider),
+                free_confirmed=True,
+            )
             try:
                 answer, response = converse(
                     request.message,
@@ -427,8 +495,16 @@ class ApiService:
                     deadline.remaining,
                     self.settings.upstream_timeout,
                     event,
+                    qualifying=request.qualify_model,
                 )
             except TurnFailure as exc:
+                if exc.code == "billing" and model_key in MODELS:
+                    try:
+                        save_evidence(
+                            env, provider, proof.model_copy(update={"failure": "billing"})
+                        )
+                    except (OSError, ValueError):
+                        event("qualification", "storage_error")
                 event("turn", exc.code, reason=exc.reason)
                 if exc.code == "rate_limit":
                     raise ApiError(
@@ -531,6 +607,37 @@ class ApiService:
                     "assistant_message_id": assistant_id,
                 }
             )
+        if request.qualify_model:
+            complete_turn = (
+                {"decide", "compose"} <= phases
+                and response.v2
+                and not response.v2.incomplete
+                and not response.abstained
+            )
+            if complete_turn:
+                try:
+                    save_evidence(
+                        env,
+                        provider,
+                        proof.model_copy(
+                            update={
+                                "credential_fingerprint": credential_fingerprint(env, provider),
+                                "free_confirmed": True,
+                                "application_qualified": True,
+                                "decide": True,
+                                "compose": True,
+                                "conversation": True,
+                                "authenticated": True,
+                                "model_available": True,
+                                "failure": None,
+                            }
+                        ),
+                    )
+                    event("qualification", "qualified")
+                except (OSError, ValueError):
+                    event("qualification", "storage_error")
+            else:
+                event("qualification", "pending", reason="no_complete_decide_compose_turn")
         event("turn", "ok", persisted=snapshot is not None)
         return result
 

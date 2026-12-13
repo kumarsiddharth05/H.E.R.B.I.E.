@@ -22,7 +22,7 @@ from herbie.assistant_response import (
 from herbie.conversation import StoredMessage
 from herbie.conversation_markdown import parse_answer, quote_options, split_followups
 from herbie.llm import GenerationRequest, Message, Target, generate
-from herbie.provider_registry import ROUTES
+from herbie.provider_registry import BASELINE_MODELS, MODELS, ROUTES
 from herbie.query_resolution import continuity, resolve
 from herbie.retrieval import Passage, is_duplicate, prepare
 from herbie.vector_store import CloudError, VectorReader
@@ -246,9 +246,12 @@ def converse(
     active: Callable[[], float],
     timeout: float,
     event: Callable[..., None],
+    *,
+    qualifying: bool = False,
 ) -> tuple[str, AssistantResponse]:
     usage: list[int | None] = []
-    profile = ROUTES[target.provider]
+    route = ROUTES[target.provider]
+    profile = MODELS.get((target.provider, target.model))
 
     def complete(
         phase: str,
@@ -261,26 +264,36 @@ def converse(
         routing = phase == "decide"
         if routing:
             schema = Decision.model_json_schema()
-        tokens = {
-            "brief": BRIEF_COMPOSE_TOKENS,
-            "standard": COMPOSE_TOKENS,
-            "deep": DEEP_COMPOSE_TOKENS,
-        }
+        budget_by_depth = (
+            profile.compose
+            if profile
+            else (
+                BRIEF_COMPOSE_TOKENS,
+                COMPOSE_TOKENS,
+                DEEP_COMPOSE_TOKENS,
+            )
+        )
+        tokens = dict(zip(("brief", "standard", "deep"), budget_by_depth, strict=True))
+        reasoning = (profile.reasoning or None) if profile else ("low" if route.reasoning else None)
+        if depth == "deep" and (
+            (target.provider, target.model) in BASELINE_MODELS or not profile and route.reasoning
+        ):
+            reasoning = "medium"
         request = GenerationRequest(
             (
                 Message("system", instructions),
                 Message("user", json.dumps(data, ensure_ascii=False)),
             ),
             max_output_tokens=min(
-                DECISION_TOKENS if routing else tokens[depth],
-                profile.output_limit or DEEP_COMPOSE_TOKENS,
+                (profile.decide if profile else DECISION_TOKENS) if routing else tokens[depth],
+                route.output_limit or (max(profile.compose) if profile else DEEP_COMPOSE_TOKENS),
             ),
-            timeout=min(timeout, active()),
-            mode=profile.routing_mode if schema is not None else "text",
+            timeout=min(timeout, active(), profile.timeout if profile else timeout),
+            mode=(profile.routing if profile else route.routing_mode)
+            if schema is not None
+            else "text",
             schema=schema,
-            reasoning_effort=("medium" if depth == "deep" else "low")
-            if profile.reasoning
-            else None,
+            reasoning_effort=reasoning,
             allow_partial_text=schema is None,
         )
         details: dict = {}
@@ -300,6 +313,8 @@ def converse(
             output_token_limit=request.max_output_tokens,
             reasoning_effort=request.reasoning_effort,
             schema_validation=result.validation_status,
+            returned_model=result.attempts[-1].reported_model if result.attempts else None,
+            serving_provider=result.attempts[-1].serving_provider if result.attempts else None,
             **details,
         )
         if result.status != "ok":
@@ -399,7 +414,7 @@ def converse(
             elif not decision.reply.strip():
                 reason = "empty_reply"
         except TurnFailure as exc:
-            if exc.code not in {"invalid_output", "output_limit"}:
+            if qualifying or exc.code not in {"invalid_output", "output_limit"}:
                 raise
             decision = None
             reason = exc.code
@@ -418,6 +433,8 @@ def converse(
             direct = False
             depth = decision.depth if isinstance(decision, Search) and not reason else "brief"
             if reason:
+                if qualifying:
+                    raise TurnFailure("invalid_output", reason=reason)
                 event("decide", "recovering", reason=reason)
                 unavailable = True
             if queries:

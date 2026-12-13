@@ -34,15 +34,24 @@ export interface Citation {
 }
 
 export type Provider = "groq" | "cloudflare" | "sambanova" | "inferbase" | "ovhcloud" | "gemini" | "openrouter" | "nvidia";
+export interface ModelOption {
+  id: string;
+  label?: string | null;
+  available: boolean;
+  availability_state: string;
+  reason: string;
+  cooldown_seconds?: number;
+  application_qualified?: boolean;
+  standalone_verified?: boolean;
+  experimental?: boolean;
+}
+
 export interface Capabilities {
   engine: "v1" | "v2";
   providers: {
     id: Provider; available: boolean; label?: string; reason?: string; model?: string;
     availability_state?: string;
-    models?: {
-      id: string; available: boolean; availability_state: string; reason: string;
-      cooldown_seconds?: number; compatibility?: string; answer_quality?: string;
-    }[];
+    models?: ModelOption[];
     qualification: "primary" | "manual_preview" | "qualified" | "blocked" | "rejected";
     cooldown_seconds: number;
   }[];
@@ -135,12 +144,13 @@ export const api = {
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
   capabilities: () => request<Capabilities>("/capabilities"),
-  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string) =>
-    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}) }),
+  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string, qualify = false) =>
+    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}), ...(qualify ? { qualify_model: true } : {}) }),
 };
 
 export function describeError(error: unknown) {
   if (!(error instanceof ApiError)) return "Couldn’t connect to H.E.R.B.I.E. Check the local API and try again.";
+  if (error.code === "model_qualification_required") return error.message;
   switch (error.status) {
     case 409: return "This conversation changed in another request. Review the latest messages before retrying.";
     case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your message is kept for retry.` : "The answer provider has reached its quota or rate limit. Your message is kept for retry.";

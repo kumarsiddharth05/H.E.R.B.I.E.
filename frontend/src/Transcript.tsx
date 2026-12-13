@@ -43,9 +43,10 @@ const echoedBasisLabels = {
 
 function answerText(segment: Segment) {
   const basis = segment.basis;
+  const text = segment.text.replace(/^[ \t]*\[quote(?:\|[\w -]+)?\][ \t]*$/gim, "").trimEnd();
   return basis === "general" || basis === "speculation"
-    ? segment.text.trimStart().replace(echoedBasisLabels[basis], "")
-    : segment.text;
+    ? text.trimStart().replace(echoedBasisLabels[basis], "")
+    : text;
 }
 
 function Markdown({ text, references }: { text: string; references: ReactNode }) {

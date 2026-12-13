@@ -2,7 +2,7 @@
 
 import math
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -31,6 +31,26 @@ def dictionary(value) -> dict:
 
 def string(value) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
+
+
+def public_model(value) -> str | None:
+    return (
+        value
+        if isinstance(value, str) and re.fullmatch(r"[@A-Za-z0-9._:/-]{1,150}", value)
+        else None
+    )
+
+
+def final_text(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = re.sub(
+        r"<(think|analysis|reasoning)\b[^>]*>.*?(?:</\1\s*>|\Z)",
+        "",
+        value,
+        flags=re.I | re.S,
+    )
+    return string(value.strip())
 
 
 def token_count(value) -> int | None:
@@ -162,7 +182,7 @@ def incomplete(
 
 
 def chat_body(model: str, request: GenerationRequest, token_field: str) -> dict:
-    if excluded_model(model):
+    if excluded_model(model) and model not in {"openai/gpt-oss-20b", "@cf/openai/gpt-oss-20b"}:
         raise LLMError("invalid_request", "Only the 120B GPT-OSS variant is in scope", sent=False)
     body = {
         "model": model,
@@ -191,7 +211,7 @@ def chat_response(
     usage = as_usage(
         raw.get("prompt_tokens"), raw.get("completion_tokens"), raw.get("total_tokens")
     )
-    reported = string(payload.get("model"))
+    reported = public_model(payload.get("model"))
     served = string(payload.get("provider")) if routed else None
     choices = payload.get("choices")
     first = dictionary(choices[0]) if isinstance(choices, list) and choices else {}
@@ -219,7 +239,7 @@ def chat_response(
     )
     message = dictionary(first.get("message"))
     reason = first.get("finish_reason")
-    content = string(message.get("content"))
+    content = final_text(message.get("content"))
     if message.get("refusal"):
         reason = "REFUSAL"
     diagnostics = {
@@ -255,7 +275,9 @@ class GroqProvider:
             )
         body = chat_body(model, request, "max_completion_tokens")
         if request.reasoning_effort is not None:
-            body.update(reasoning_effort=request.reasoning_effort, reasoning_format="hidden")
+            body["reasoning_effort"] = request.reasoning_effort
+            if request.reasoning_effort != "none":
+                body["reasoning_format"] = "hidden"
         if request.mode == "prompt":
             body["response_format"] = {"type": "json_object"}
         response, payload = post(
@@ -355,12 +377,32 @@ class OpenRouterProvider:
             body,
             request.timeout,
         )
-        return chat_response(
+        usage = dictionary(payload.get("usage"))
+        cost = usage.get("cost")
+        if response.is_success and (
+            usage.get("is_byok") is True
+            or payload.get("is_byok") is True
+            or (cost is not None and (type(cost) not in (int, float) or cost != 0))
+        ):
+            raise LLMError(
+                "billing",
+                "OpenRouter did not report a free shared-provider response",
+                status=response.status_code,
+            )
+        result = chat_response(
             response,
             payload,
             wait=seconds(response.headers.get("Retry-After")),
             routed=True,
             allow_partial_text=request.mode == "text" and request.allow_partial_text,
+        )
+        return replace(
+            result,
+            diagnostics={
+                **result.diagnostics,
+                "reported_cost": cost,
+                "is_byok": usage.get("is_byok") if type(usage.get("is_byok")) is bool else None,
+            },
         )
 
 
@@ -546,8 +588,8 @@ class CloudflareProvider:
         )
 
     def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
-        if model != CLOUDFLARE_GPT_OSS:
-            raise LLMError("invalid_request", "Select Cloudflare GPT-OSS 120B", sent=False)
+        if model not in {CLOUDFLARE_GPT_OSS, "@cf/openai/gpt-oss-20b"}:
+            raise LLMError("invalid_request", "Select a registered Workers AI model", sent=False)
         body = chat_body(model, request, "max_tokens")
         if request.reasoning_effort is not None:
             body["reasoning_effort"] = request.reasoning_effort
@@ -589,7 +631,8 @@ class CloudflareProvider:
             wait=wait,
             allow_partial_text=request.mode == "text" and request.allow_partial_text,
         )
-        if result.reported_model not in (model, "openai/gpt-oss-120b", "gpt-oss-120b"):
+        aliases = (model, model.removeprefix("@cf/"), model.rsplit("/", 1)[-1])
+        if result.reported_model not in aliases:
             raise LLMError(
                 "invalid_response", "Workers AI did not confirm the exact model", usage=result.usage
             )
@@ -598,23 +641,44 @@ class CloudflareProvider:
         )
 
 
+def gemini_schema(value):
+    if isinstance(value, list):
+        return [gemini_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    mapped = {}
+    for key, item in value.items():
+        if key in {"properties", "$defs"} and isinstance(item, dict):
+            mapped[key] = {name: gemini_schema(schema) for name, schema in item.items()}
+        elif key == "const":
+            mapped["enum"] = [item]
+        elif key != "title":
+            mapped[key] = gemini_schema(item)
+    return mapped
+
+
 class GeminiProvider:
     def __init__(self, client: httpx.Client, key: str):
         self.client = client
         self._key = key
 
     def generate(self, model: str, request: GenerationRequest) -> ProviderResponse:
-        if not re.fullmatch(r"gemini-[A-Za-z0-9._-]+", model):
+        gemma = model == "gemma-4-31b-it"
+        if not gemma and not re.fullmatch(r"gemini-[A-Za-z0-9._-]+", model):
             raise LLMError("invalid_request", "Use an explicit Gemini model ID", sent=False)
         messages = messages_with_schema(request)
         generation = {
             "temperature": request.temperature,
             "maxOutputTokens": request.max_output_tokens,
         }
-        if request.mode != "text":
+        if gemma and request.mode == "native":
+            raise LLMError("unsupported_feature", "Gemma uses prompt JSON here", sent=False)
+        if not gemma and request.mode != "text":
             generation["responseMimeType"] = "application/json"
+        if not gemma and request.reasoning_effort in {"low", "minimal", "medium", "high"}:
+            generation["thinkingConfig"] = {"thinkingLevel": request.reasoning_effort}
         if request.mode == "native":
-            generation["responseJsonSchema"] = request.schema
+            generation["responseJsonSchema"] = gemini_schema(request.schema)
         body = {
             "contents": [
                 {
@@ -627,7 +691,11 @@ class GeminiProvider:
             "generationConfig": generation,
         }
         system = [{"text": message.content} for message in messages if message.role == "system"]
-        if system:
+        if system and gemma:
+            if not body["contents"] or body["contents"][0]["role"] != "user":
+                raise LLMError("invalid_request", "Gemma needs a first user message", sent=False)
+            body["contents"][0]["parts"] = [*system, *body["contents"][0]["parts"]]
+        elif system:
             body["systemInstruction"] = {"parts": system}
         response, payload = post(
             self.client,
@@ -659,7 +727,7 @@ class GeminiProvider:
             item.get("reason") in ("API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED") for item in details
         )
         error_for_status(response, usage=usage, retry_after=wait, key_invalid=invalid)
-        reported = string(payload.get("modelVersion"))
+        reported = public_model(payload.get("modelVersion"))
         candidates = payload.get("candidates")
         first = dictionary(candidates[0]) if isinstance(candidates, list) and candidates else {}
         parts = dictionary(first.get("content")).get("parts")
@@ -673,6 +741,7 @@ class GeminiProvider:
             if isinstance(parts, list)
             else ""
         )
+        content = final_text(content) or ""
         if dictionary(payload.get("promptFeedback")).get("blockReason"):
             incomplete("SAFETY", usage, reported)
         reason = first.get("finishReason")
@@ -686,6 +755,7 @@ class GeminiProvider:
             if isinstance(reason, str)
             else "missing",
             "reasoning_tokens": thoughts,
+            "visible_output_tokens": token_count(raw.get("candidatesTokenCount")),
             "completion_text": "present" if content.strip() else "empty",
             "provider_http_status": response.status_code,
             "quota_headers": quota_headers(response),
