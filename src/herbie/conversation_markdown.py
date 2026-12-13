@@ -32,6 +32,10 @@ SENTENCE = re.compile(r"""[.!?]["'”’)*_]*(?=\s|$)""")
 
 
 FOLLOWUP_DELIMITER = re.compile(r"\[\[followup\b[ \t]*\]*", re.I)
+FRAMEWORK_ARTIFACT = re.compile(
+    r"【registry_background】[ \t]*(?:\r?\n[ \t]*)?\[\[[^\]\r\n]{1,240}\]\]",
+    re.I,
+)
 
 
 def followup_parts(text: str) -> tuple[str, list[str]]:
@@ -128,6 +132,9 @@ def parse_answer(
     def degradation(reason: str) -> None:
         event("verify", "degraded", reason=reason)
 
+    text, artifact_count = FRAMEWORK_ARTIFACT.subn("", text)
+    if artifact_count:
+        degradation("internal_framework_artifact_removed")
     if REASONING.search(text):
         degradation("reasoning_markup_removed")
         text = re.sub(

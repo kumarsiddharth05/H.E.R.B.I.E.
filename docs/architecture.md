@@ -442,3 +442,30 @@ saved transcript. Quota errors retain the draft without retrying. Source
 details can be restored from the transcript without a retrieval or
 generation request. The workspace runs against the trusted local API.
 Live end-to-end evaluation remains in Module 11.
+
+## Framework-first response composition
+
+The V2 chat path prepares a per-turn `FrameworkState` from already compiled
+query context, resolved entities, trusted local registry records, retrieved
+passages and visual-search outcomes. `converse()` continues to own the single
+existing model call and citation validation. A context callback hands
+structured entities and sourced facts to `response_framework.py` before
+generation, then removes those internal records from the model payload. The
+model returns ordinary narrative text; it does not design the interface or
+choose components.
+
+After narrative validation, the framework emits versioned typed blocks for
+the validated narrative, resolved subjects, structured comparisons when
+shared sourced facts exist, directed relationships, compact sourced facts,
+visual references and structured source links. Source references are built
+from trusted registry provenance. Unknown image rights remain external
+references; only currently licensed Wikimedia assets can be inline eligible.
+Stage outcomes distinguish not-applicable, pending, completed, unavailable
+and failed. Enrichment degradation is logged separately from successful
+inference and does not manufacture an answer.
+
+The optional framework response is persisted beside V2 details, preserving
+older transcript compatibility. The React transcript renders typed blocks
+when present and retains the legacy Markdown path for older saved turns.
+Framework-enabled turns do not expose raw model stream fragments; provider
+streaming remains available internally for cancellation and transport behavior.

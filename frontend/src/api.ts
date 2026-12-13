@@ -11,9 +11,16 @@ export interface Continuity {
 
 export interface EditorialImage {
   rights_status?: "licensed" | "unknown";
+  provider?: string | null;
+  asset_id?: string | null;
   width?: number | null;
   height?: number | null;
   entity?: string | null;
+  continuity?: string | null;
+  media_type?: string | null;
+  source_domain?: string | null;
+  source_label?: string | null;
+  match_score?: number | null;
   url: string;
   source_url: string;
   caption: string;
@@ -74,6 +81,22 @@ export interface Segment {
   continuity: string | null;
 }
 
+export interface FrameworkSubject { entity_id: string; name: string; continuity: string | null; role: "primary" | "contextual" }
+export interface FrameworkFact { id: string; entity_id: string; label: string; value: string; source_id: string | null }
+export interface FrameworkRelationship { id: string; source_entity_id: string; target_entity_id: string; predicate: string; source_name?: string | null; target_name?: string | null; source_id: string | null }
+export interface FrameworkAsset { id: string; subject_id: string | null; rights_status: "licensed" | "unknown"; disposition: "inline_eligible" | "external_reference"; source_url: string; license: string | null; license_url: string | null; source_domain?: string | null; source_label?: string | null; match_score?: number | null }
+export interface FrameworkBlock {
+  id: string; kind: "narrative" | "subject" | "visual" | "comparison" | "relationship" | "facts" | "sources";
+  subject_ids: string[]; segment_indices: number[]; fact_ids: string[];
+  relationship_ids: string[]; asset_ids: string[]; source_ids: string[];
+}
+export interface ResponseFramework {
+  schema_version: 1; subjects: FrameworkSubject[]; ambiguous_identities: string[]; facts: FrameworkFact[];
+  relationships: FrameworkRelationship[]; assets: FrameworkAsset[]; blocks: FrameworkBlock[];
+  stage_outcomes: Record<string, { status: "not_applicable" | "pending" | "completed" | "unavailable" | "failed"; reason?: string | null }>;
+  completion_outcome: "not_applicable" | "pending" | "completed" | "unavailable" | "failed";
+}
+
 export interface AssistantResponse {
   status: ChatStatus;
   continuity: Continuity | null;
@@ -82,6 +105,7 @@ export interface AssistantResponse {
   claims: { text: string; kind: "fact" | "inference"; refs: string[] }[];
   citations: Citation[];
   unanswered: string[];
+  framework?: ResponseFramework | null;
   v2?: {
     segments: Segment[];
     followups: string[];

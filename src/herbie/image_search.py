@@ -67,6 +67,8 @@ class VisualSubject:
         scope = {"marvel_comics": "Marvel Comics", "mcu": "Marvel MCU"}.get(
             self.continuity, "Marvel"
         )
+        if self.continuity and self.continuity.startswith("Earth-"):
+            scope = self.continuity
         return " ".join(x for x in (self.name, scope, self.detail, self.media_type) if x)
 
 
@@ -125,9 +127,11 @@ def normalize_results(provider, subject, payload, secret):
         page = location("link")
         image = location(original)
         thumb = location(thumbnail)
-        if not page or not image or image in seen or page in seen:
+        # A source page may contain several useful original images. Deduplicate
+        # the actual asset URL, not every result that links to the same page.
+        if not page or not image or image in seen:
             continue
-        seen.update((image, page))
+        seen.add(image)
         candidates.append(
             Candidate(
                 provider,
@@ -220,6 +224,10 @@ def rank(candidate, subject):
         return None
     if subject.continuity == "mcu" and re.search(r"\b(comic book|marvel comics)\b", title):
         return None
+    if subject.continuity and subject.continuity.startswith("Earth-"):
+        universe = subject.continuity.casefold().replace("-", "[- _]?")
+        if not re.search(universe, title + " " + candidate.source_page_url.casefold()):
+            return None
     armor = re.search(r"\bmark\s*(\d+)\b", subject.detail, re.I)
     if armor and not re.search(r"\b(?:mark|mk)[ -]*" + armor[1] + r"\b", title):
         return None
@@ -247,12 +255,20 @@ def rank(candidate, subject):
         if 0.45 <= candidate.width / candidate.height <= 2.5:
             score += 10
     score += max(0, 6 - (candidate.position or 6))
-    if re.search(r"\b(buy|shop|product listing|for sale)\b", title):
+    if re.search(r"\b(buy|shop|product listing|for sale|marketplace|ebay|etsy)\b", title):
+        score -= 45
+    if re.search(r"\b(figure|funko|statue|toy|merch|collectible)\b", title):
+        score += 15 if subject.media_type == "action figure" else -45
+    if subject.media_type == "artwork" and re.search(
+        r"\b(poster|movie poster|wallpaper|thumbnail|trailer|video|screenshot)\b", title
+    ):
         score -= 30
-    if re.search(r"\b(figure|funko|statue|toy|merch)\b", title):
-        score += 15 if subject.media_type == "action figure" else -35
-    if candidate.source_domain.endswith(("youtube.com", "youtu.be")):
-        score -= 20
+    if candidate.source_domain.endswith(("youtube.com", "youtu.be", "vimeo.com")):
+        score -= 35
+    if candidate.source_domain.endswith(("marvel.com", "marvel.comics.com")):
+        score += 15
+    elif candidate.source_domain.endswith(("wikimedia.org", "wikipedia.org")):
+        score += 5
     if candidate.source_domain.endswith(("pinterest.com", "reddit.com", "instagram.com")):
         score -= 15
     return score

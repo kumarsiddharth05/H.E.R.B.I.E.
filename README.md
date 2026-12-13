@@ -375,6 +375,11 @@ renamed directly. Saved assistant turns restore claim references, source
 details, attribution, continuity and response status. Existing transcripts
 retain their text and status and have no archived citation details.
 
+V2 responses can also carry a versioned framework composition. The client
+renders validated narrative, resolved Marvel subjects, sourced facts and
+relationships, and eligible visual references as typed components. Older
+saved responses without framework data continue through the Markdown renderer.
+
 Set `HERBIE_SCREENSHOT_DIR` to an absolute path to save desktop and
 mobile captures from the mocked browser suite.
 

@@ -57,6 +57,9 @@ class EditorialImage(BaseModel):
     width: int | None = None
     height: int | None = None
     media_type: str | None = None
+    source_domain: str | None = None
+    source_label: str | None = None
+    match_score: int | None = None
     url: str
     source_url: str
     caption: str
@@ -86,6 +89,85 @@ class V2Details(BaseModel):
     illustrations: list[EditorialImage] = Field(default_factory=list)
 
 
+class FrameworkStage(BaseModel):
+    status: Literal["not_applicable", "pending", "completed", "unavailable", "failed"]
+    reason: str | None = None
+
+
+class FrameworkSubject(BaseModel):
+    entity_id: str
+    name: str
+    continuity: str | None = None
+    role: Literal["primary", "contextual"]
+
+
+class FrameworkFact(BaseModel):
+    id: str
+    entity_id: str
+    label: str
+    value: str
+    source_id: str | None = None
+
+
+class FrameworkRelationship(BaseModel):
+    id: str
+    source_entity_id: str
+    target_entity_id: str
+    predicate: str
+    source_name: str | None = None
+    target_name: str | None = None
+    source_id: str | None = None
+
+
+class FrameworkEvidence(BaseModel):
+    ref: str
+    chunk_id: str
+    title: str | None = None
+    section: str | None = None
+    continuity: str
+    source_url: str
+    revision_id: int | None = None
+
+
+class FrameworkAsset(BaseModel):
+    id: str
+    subject_id: str | None = None
+    rights_status: Literal["licensed", "unknown"]
+    disposition: Literal["inline_eligible", "external_reference"]
+    source_url: str
+    license: str | None = None
+    license_url: str | None = None
+    source_domain: str | None = None
+    source_label: str | None = None
+    match_score: int | None = None
+
+
+class FrameworkBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    kind: Literal[
+        "narrative", "subject", "visual", "comparison", "relationship", "facts", "sources"
+    ]
+    subject_ids: tuple[str, ...] = ()
+    segment_indices: tuple[int, ...] = ()
+    fact_ids: tuple[str, ...] = ()
+    relationship_ids: tuple[str, ...] = ()
+    asset_ids: tuple[str, ...] = ()
+    source_ids: tuple[str, ...] = ()
+
+
+class FrameworkResponse(BaseModel):
+    schema_version: Literal[1] = 1
+    subjects: list[FrameworkSubject] = Field(default_factory=list)
+    ambiguous_identities: list[str] = Field(default_factory=list)
+    facts: list[FrameworkFact] = Field(default_factory=list)
+    relationships: list[FrameworkRelationship] = Field(default_factory=list)
+    assets: list[FrameworkAsset] = Field(default_factory=list)
+    blocks: list[FrameworkBlock] = Field(default_factory=list)
+    stage_outcomes: dict[str, FrameworkStage] = Field(default_factory=dict)
+    completion_outcome: Literal["not_applicable", "pending", "completed", "unavailable", "failed"]
+
+
 ChatStatus = Literal[
     "conversation",
     "supported",
@@ -108,6 +190,8 @@ class AssistantResponse(BaseModel):
     citations: list[CitationResponse] = Field(default_factory=list)
     unanswered: tuple[str, ...] = ()
     v2: V2Details | None = None
+    framework: FrameworkResponse | None = None
+    framework: FrameworkResponse | None = None
 
     @classmethod
     def from_rag(cls, rag: RagResult) -> "AssistantResponse":

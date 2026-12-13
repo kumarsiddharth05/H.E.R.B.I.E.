@@ -464,3 +464,25 @@ component benchmark only when a material change makes it relevant.
   abstention. The API verified readiness, saved citation restoration and
   deletion. Timeouts and unavailable-provider responses remain covered
   by the deterministic regression suite.
+
+## Framework-first response architecture — implementation review
+
+Baseline: `414c67f`. The V2 service now prepares typed per-turn framework
+state from the existing compiled retrieval context and independent entity
+registry before its single narrative inference. The registry facts and
+relationships are passed to the framework and removed from the model input.
+The final response can persist typed blocks, resolved subjects, sourced
+relationships and facts, asset associations, and stage outcomes. Older
+responses retain the V2/Markdown compatibility path. Visual work runs
+concurrently with narrative generation under the turn deadline; incomplete
+work is reported as unavailable rather than complete. Raw model stream
+previews are hidden while provider streaming remains cancellable.
+
+Focused response-framework tests passed (53 tests); the complete backend
+suite passed (303 passed, 2 skipped). Ruff check and format checks pass for
+the changed Python files, and the frontend production build passes. Browser
+review on port 5173 visibly rendered resolved subjects, sourced
+relationships, structured facts and source controls from the saved chat
+response. The targeted Playwright replay reported one passing test and saved
+desktop screenshots under `frontend/test-results/framework/`. No live
+generative or image-search requests were made.

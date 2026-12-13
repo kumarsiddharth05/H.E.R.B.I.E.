@@ -142,6 +142,65 @@ def test_real_api_path_uses_plain_markdown_and_preserves_scoped_context(vertical
     assert saved[3]["response"]["citations"] == lore["citations"]
 
 
+def test_framework_is_prepared_before_single_generation_and_restored_from_transcript(vertical):
+    import os
+    from pathlib import Path
+
+    api, model, _, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    model.responses.append("A concise, independently generated comparison.")
+    result = api.post(
+        "/api/v1/chat",
+        json={"conversation_id": thread, "message": "Compare Venom, Carnage and Toxin"},
+    )
+    assert result.status_code == 200, result.text
+    payload = result.json()
+    framework = payload["framework"]
+    assert [
+        subject["name"] for subject in framework["subjects"] if subject["role"] == "primary"
+    ] == ["Venom (character)", "Carnage (character)", "Toxin (character)"]
+    relations = framework["relationships"]
+    assert [
+        (row["source_name"], row["target_name"])
+        for row in relations
+        if row["predicate"] == "offspring"
+    ] == [("Venom", "Carnage"), ("Carnage", "Toxin")]
+    assert len(model.calls) == 1
+    assert "registry_background" not in model.calls[0][1]
+    assert "framework" not in model.calls[0][1]
+    assert payload["answer"] == "A concise, independently generated comparison."
+
+    saved_messages = api.get(f"/api/v1/conversations/{thread}").json()["messages"]
+    saved = next(row for row in saved_messages if row["role"] == "assistant")
+    assert saved["response"]["framework"] == framework
+
+    model.responses.append("Deadpool was co-created by Rob Liefeld and Fabian Nicieza.")
+    factual = api.post(
+        "/api/v1/chat",
+        json={"conversation_id": thread, "message": "Who created Deadpool?"},
+    )
+    assert factual.status_code == 200, factual.text
+    factual_payload = factual.json()
+    assert factual_payload["framework"]["facts"]
+    assert len(model.calls) == 2
+    if replay_path := os.environ.get("HERBIE_FRAMEWORK_REPLAY_PATH"):
+        Path(replay_path).write_text(json.dumps([payload, factual_payload]), encoding="utf-8")
+
+
+def test_framework_artifact_leakage_is_removed_without_losing_prose():
+    events = []
+    segments, _ = parse_answer(
+        "The character has a complicated history.\n【registry_background】\n"
+        "[[What are the differences between the Mark 50 and Mark 85 armors?]]",
+        {},
+        None,
+        lambda phase, outcome, **details: events.append(details.get("reason")),
+        plain_prose=True,
+    )
+    assert [segment.text for segment in segments] == ["The character has a complicated history."]
+    assert "internal_framework_artifact_removed" in events
+
+
 @pytest.mark.parametrize(
     "failed",
     [
@@ -616,11 +675,12 @@ def test_visual_turn_persists_selected_subjects_and_avoids_repeating_images(vert
     service.settings.editorial_images = True
 
     def photo(title, contact):
+        slug = title.casefold().replace(" ", "-")
         return EditorialImage(
             entity=title,
             caption=title,
-            url="https://upload.wikimedia.org/wikipedia/commons/example.jpg",
-            source_url="https://commons.wikimedia.org/wiki/File:Example.jpg",
+            url=f"https://upload.wikimedia.org/wikipedia/commons/{slug}.jpg",
+            source_url=f"https://commons.wikimedia.org/wiki/File:{slug}.jpg",
             license="CC BY 4.0",
             license_url="https://creativecommons.org/licenses/by/4.0/",
             attribution="Fixture",
@@ -840,12 +900,15 @@ def test_provider_stream_preview_and_persistence(vertical, monkeypatch, cancelle
             )
             try:
                 assert waiting.wait(5)
-                assert api.get(progress).json()["preview"] == "Partial reply"
+                # Framework-enabled turns intentionally avoid exposing raw
+                # provider fragments before composition and validation finish.
+                assert api.get(progress).json()["preview"] == ""
                 if cancelled:
                     assert api.delete(progress).status_code == 204
                 else:
                     release.set()
-                assert future.result(timeout=5).status_code == (409 if cancelled else 200)
+                    result = future.result(timeout=5)
+                    assert result.status_code == (409 if cancelled else 200), result.text
             finally:
                 release.set()
     assert len(calls) == 1

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AssistantResponse, Citation, EditorialImage, Message, Segment } from "./api";
+import type { AssistantResponse, Citation, EditorialImage, FrameworkBlock, Message, Segment } from "./api";
 import { RobotMark } from "./Brand";
 import { Icon } from "./Icon";
 import styles from "./workspace.module.css";
@@ -99,9 +99,83 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
   const openSources = (sourceId?: string) => {
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
+  const framework = response?.framework;
+  const renderSegment = (index: number) => {
+    const segment = segments[index];
+    if (!segment) return null;
+    return <div className={styles.answer} key={`segment-${index}`}>
+      <Markdown text={answerText(segment)} references={segment.refs.map(ref => {
+        const number = citations.findIndex(citation => citation.id === ref) + 1;
+        return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)} aria-label={`Inspect source ${number}`}>[{number}]</button>;
+      })} />
+    </div>;
+  };
+  const renderFrameworkBlock = (block: FrameworkBlock) => {
+    const state = framework!;
+    if (block.kind === "narrative") return block.segment_indices.map(renderSegment);
+    if (block.kind === "subject") return <div className={styles.frameworkSubjects} key={block.id} role="region" aria-label="Resolved subjects">
+      {block.subject_ids.map(id => {
+        const subject = state.subjects.find(item => item.entity_id === id);
+        return subject && <span className={styles.frameworkSubject} key={id}>{subject.name}
+          {subject.continuity && <small>{scopeName(subject.continuity)}</small>}</span>;
+      })}
+    </div>;
+    if (block.kind === "visual") {
+      const selected = images.filter(image => block.asset_ids.includes(image.asset_id || image.url || image.source_url));
+      const group = new Map<string, EditorialImage[]>();
+      for (const image of selected) {
+        const assetId = image.asset_id || image.url || image.source_url;
+        const subjectId = state.assets.find(asset => asset.id === assetId)?.subject_id ?? "unassigned";
+        group.set(subjectId, [...(group.get(subjectId) ?? []), image]);
+      }
+      return selected.length ? <div className={styles.frameworkMedia} key={block.id} role="region" aria-label="Visual references">
+        {[...group].map(([subjectId, subjectImages]) => <section key={subjectId}>
+          {subjectId !== "unassigned" && <h3>{state.subjects.find(item => item.entity_id === subjectId)?.name}</h3>}
+          <div className={styles.comparison}>{subjectImages.map(image => <Illustration key={image.asset_id || image.url || image.source_url} artwork={image} />)}</div>
+        </section>)}
+      </div> : null;
+    }
+    if (block.kind === "comparison") {
+      const subjects = block.subject_ids.map(id => state.subjects.find(item => item.entity_id === id)).filter(Boolean);
+      const facts = state.facts.filter(item => block.fact_ids.includes(item.id));
+      const labels = [...new Set(facts.map(item => item.label))].filter(label => subjects.every(subject => facts.some(item => item.entity_id === subject!.entity_id && item.label === label)));
+      if (!labels.length || !subjects.length) return null;
+      return <div className={styles.frameworkTableWrap} key={block.id}><table className={styles.frameworkTable}>
+        <thead><tr><th>Aspect</th>{subjects.map(subject => <th key={subject!.entity_id}>{subject!.name}</th>)}</tr></thead>
+        <tbody>{labels.map(label => <tr key={label}><th>{label}</th>{subjects.map(subject => {
+          const fact = facts.find(item => item.entity_id === subject!.entity_id && item.label === label)!;
+          return <td key={subject!.entity_id}>{fact.value}{fact.source_id && <button className={styles.inlineSource} onClick={() => openSources(fact.source_id!)} aria-label="Inspect fact source">[source]</button>}</td>;
+        })}</tr>)}</tbody>
+      </table></div>;
+    }
+    if (block.kind === "relationship") {
+      const relationships = state.relationships.filter(item => block.relationship_ids.includes(item.id));
+      const name = (id: string, explicit?: string | null) => explicit ?? state.subjects.find(item => item.entity_id === id)?.name ?? id;
+      return relationships.length ? <div className={styles.frameworkRelations} key={block.id} role="region" aria-label="Sourced relationships">
+        {relationships.map(item => <div className={styles.frameworkRelation} key={item.id}>
+          <strong>{name(item.source_entity_id, item.source_name)}</strong><span aria-label={item.predicate}>{item.predicate.replaceAll("_", " ")}</span><strong>{name(item.target_entity_id, item.target_name)}</strong>
+          {item.source_id && <button className={styles.inlineSource} onClick={() => openSources(item.source_id!)} aria-label="Inspect relationship source">[source]</button>}
+        </div>)}
+      </div> : null;
+    }
+    if (block.kind === "facts") {
+      const facts = state.facts.filter(item => block.fact_ids.includes(item.id));
+      return facts.length ? <dl className={styles.frameworkFacts} key={block.id}>{facts.map(fact => <div key={fact.id}>
+        <dt>{state.subjects.find(item => item.entity_id === fact.entity_id)?.name} · {fact.label}</dt><dd>{fact.value}{fact.source_id && <button className={styles.inlineSource} onClick={() => openSources(fact.source_id!)} aria-label="Inspect fact source">[source]</button>}</dd>
+      </div>)}</dl> : null;
+    }
+    if (block.kind === "sources") {
+      const sources = block.source_ids.map(id => citations.find(item => item.id === id)).filter(Boolean);
+      return sources.length ? <div className={styles.frameworkSources} key={block.id} aria-label="Structured source references">
+        <span>Structured references</span>{sources.map((source, index) => <button key={source!.id}
+          className={styles.inlineSource} onClick={() => openSources(source!.id)}>{source!.title ?? `Source ${index + 1}`}</button>)}
+      </div> : null;
+    }
+    return null;
+  };
   return <article className={styles.assistantTurn} aria-label="H.E.R.B.I.E. response">
     <div className={styles.byline}><RobotMark /><strong>HERBIE</strong></div>
-    {response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
+    {framework ? framework.blocks.map(renderFrameworkBlock) : response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
       {index === mediaIndex && images.length === 1 && <Illustration key={images[0].url} artwork={images[0]} />}
       {index === mediaIndex && images.length > 1 && <div className={styles.comparison}>
         {images.map(image => <Illustration key={image.url} artwork={image} />)}

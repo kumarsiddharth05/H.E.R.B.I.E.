@@ -372,7 +372,8 @@ def stream_completion(client, url, headers, body, request, *, gemini=False):
                     delta = message.get("content") or ""
                 if delta:
                     parts.append(delta)
-                    request.preview(preview_text("".join(parts)))
+                    if request.preview:
+                        request.preview(preview_text("".join(parts)))
             if request.check_active:
                 request.check_active()
             if not finish or (not gemini and not ended):
@@ -427,7 +428,7 @@ class GroqProvider:
             body["response_format"] = {"type": "json_object"}
         endpoint = "https://api.groq.com/openai/v1/chat/completions"
         headers = {"Authorization": f"Bearer {self._key}"}
-        if request.preview and request.mode == "text":
+        if (request.stream or request.preview is not None) and request.mode == "text":
             response, payload = stream_completion(
                 self.client, endpoint, headers, {**body, "stream": True}, request
             )
@@ -848,7 +849,7 @@ class GeminiProvider:
             body["systemInstruction"] = {"parts": system}
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
         headers = {"x-goog-api-key": self._key}
-        if request.preview and request.mode == "text" and not gemma:
+        if (request.stream or request.preview is not None) and request.mode == "text" and not gemma:
             response, payload = stream_completion(
                 self.client,
                 f"{endpoint}:streamGenerateContent?alt=sse",

@@ -431,16 +431,34 @@ def compile_context(question, scope, history, names, reader, active, event):
     }
     background = [
         {
+            "entity_id": row["entity_id"],
             "name": row["name"],
+            "continuity": row.get("continuity", "unknown"),
             "facts": {key: value for key, value in row["facts"].items() if key != "instance_of"},
             "relationships": row["relationships"],
+            "sources": row.get("sources", []),
         }
         for row in marvel_records()
         if row["entity_id"] in {item.entity_id for item in subjects}
-        and (row["facts"].keys() - {"instance_of"} or row["relationships"])
     ]
     if background:
         data["registry_background"] = background
+    primary_ids = {item.entity_id for item in primary_entities}
+    contextual_ids = {item.entity_id for item in contextual_entities} - primary_ids
+    data["primary_entities"] = [
+        {"entity_id": item.entity_id, "name": item.title, "continuity": item.source_coverage}
+        for item in primary_entities
+    ]
+    data["contextual_entities"] = [
+        {"entity_id": item.entity_id, "name": item.title, "continuity": item.source_coverage}
+        for item in contextual_entities
+        if item.entity_id in contextual_ids
+    ]
+    data["ambiguous_entities"] = [
+        item.name for item in (*mentions, *contextual) if len(item.candidates) > 1
+    ]
+    data["retrieval_unavailable"] = unavailable
+    data["knowledge_searches"] = queries
     if not evidence:
         data.pop("excerpts")
     if quotes:
@@ -475,6 +493,7 @@ def converse(
     stage_timeouts: tuple[float, float] | None = None,
     stream_preview: Callable[[str], None] | None = None,
     register_stream: Callable[[Callable[[], None] | None], None] | None = None,
+    on_context: Callable[[dict, dict], None] | None = None,
 ) -> tuple[str, AssistantResponse]:
     usage: list[int | None] = []
     route = ROUTES[target.provider]
@@ -507,6 +526,7 @@ def converse(
             timeout=effective_timeout,
             reasoning_effort=reasoning,
             allow_partial_text=True,
+            stream=register_stream is not None,
             preview=stream_preview,
             check_active=active,
             register_stream=register_stream,
@@ -566,6 +586,24 @@ def converse(
         (data, evidence, quotes, queries, detected, universe, focus, social, unavailable) = (
             compile_context(question, scope, history, names, reader, active, event)
         )
+        if on_context:
+            try:
+                on_context(data, evidence)
+            except Exception as exc:
+                # Optional response composition must not turn an otherwise valid
+                # inference into a failed chat turn.
+                event("framework", "degraded", reason=type(exc).__name__)
+        # Registry rows are consumed by the independent response framework, not
+        # handed to the selected model as presentation instructions or metadata.
+        data.pop("registry_background", None)
+        for key in (
+            "primary_entities",
+            "contextual_entities",
+            "ambiguous_entities",
+            "retrieval_unavailable",
+            "knowledge_searches",
+        ):
+            data.pop(key, None)
         depth = data["requested_depth"]
         scope_label = data["required_segment_continuity"]
         scope_unavailable = False

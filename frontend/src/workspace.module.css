@@ -527,6 +527,23 @@
 .comparison .editorialFigure { width: 100%; margin: 0; float: none; }
 .comparison img { aspect-ratio: 4 / 3; max-height: 255px; object-fit: cover; object-position: 50% 24%; }
 .editorialFigure figcaption { font-size: 12px; line-height: 1.5; }
+.frameworkSubjects { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.frameworkSubject { display: inline-flex; align-items: baseline; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; font-size: 13px; }
+.frameworkSubject small { color: var(--muted); font-size: 11px; }
+.frameworkTableWrap { max-width: 100%; overflow-x: auto; margin: 14px 0; }
+.frameworkTable { border-collapse: collapse; min-width: 100%; font-size: 14px; }
+.frameworkTable :is(th, td) { border: 1px solid var(--line); padding: 9px 11px; vertical-align: top; text-align: start; }
+.frameworkTable th { background: var(--raised); }
+.frameworkRelations { display: grid; gap: 8px; margin: 14px 0; }
+.frameworkRelation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-inline-start: 2px solid var(--primary); padding: 7px 11px; background: var(--raised); }
+.frameworkRelation span { color: var(--muted); font-size: 13px; }
+.frameworkFacts { display: grid; gap: 8px; margin: 14px 0; }
+.frameworkFacts > div { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr; gap: 12px; border-bottom: 1px solid var(--line); padding: 8px 0; }
+.frameworkFacts dt { color: var(--muted); }
+.frameworkFacts dd { margin: 0; }
+.frameworkSources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; margin: 12px 0; color: var(--muted); font-size: 12px; }
+.frameworkMedia > section { margin-block: 12px 22px; }
+.frameworkMedia h3 { margin-block: 0 8px; font-size: 14px; font-weight: 600; }
 @media (max-width: 650px) {
   .answer .editorialFigure { margin-inline: auto; }
   .answer .editorialFigure img { max-height: 38vh; object-fit: contain; }

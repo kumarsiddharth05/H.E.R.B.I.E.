@@ -160,6 +160,15 @@ def discover(subjects: list[str], contact: str):
     return tasks
 
 
+def known_people(question: str):
+    """Return only curated public-figure names explicitly present in the query."""
+    return [
+        (name, VisualSubject(name, continuity="real"))
+        for name in PEOPLE
+        if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", question, re.I)
+    ]
+
+
 # People are outside the fictional-entity registry. Only known public titles
 # may be sent to Wikimedia, never a raw user query.
 PEOPLE = (
@@ -307,6 +316,9 @@ def external_image(provider, key, subject, database, cache_enabled, event):
         width=selected.width,
         height=selected.height,
         media_type=selected.media_type,
+        source_domain=selected.source_domain,
+        source_label=selected.source_label,
+        match_score=score,
     )
 
 
@@ -323,6 +335,7 @@ def plan_images(
     database=None,
     event=None,
     answer="",
+    prepared_subjects=None,
 ):
     names, env = names or {}, env or {}
     recent = set()
@@ -335,9 +348,20 @@ def plan_images(
                     recent.add(
                         saved.illustration.entity or saved.illustration.caption.split(" · ")[0]
                     )
+    prepared = prepared_subjects
+    if prepared is None:
+        prepared = visual_subjects(question, mentions, scope, names, history, answer)
+    elif not prepared and EXPLICIT_VISUAL.search(question):
+        prepared = visual_subjects(question, mentions, scope, names, history, answer)
+    elif prepared is not None:
+        known = {subject.name.casefold() for _, subject in prepared}
+        prepared = [
+            *prepared,
+            *(item for item in known_people(question) if item[1].name.casefold() not in known),
+        ]
     subjects = {
         subject: title
-        for title, subject in visual_subjects(question, mentions, scope, names, history, answer)
+        for title, subject in prepared
         if title not in recent and subject.name not in recent
     }
     tasks = {}
@@ -371,8 +395,9 @@ def plan_images(
 def select_images(tasks, answer, seconds, question=""):
     if not tasks:
         return []
-    done, _ = wait(tasks.values(), timeout=min(1.2, max(0, seconds - 1)))
+    done, _ = wait(tasks.values(), timeout=max(0, seconds))
     selected = []
+    seen_assets = set()
     for title, future in tasks.items():
         if future not in done or future.cancelled() or future.exception():
             continue
@@ -381,6 +406,8 @@ def select_images(tasks, answer, seconds, question=""):
         matched = subject in answer.casefold() or (
             EXPLICIT_VISUAL.search(question) and subject in question.casefold()
         )
-        if image and matched and image not in selected:
+        asset = image.asset_id or image.url or image.source_url if image else None
+        if image and matched and asset not in seen_assets:
             selected.append(image)
+            seen_assets.add(asset)
     return selected

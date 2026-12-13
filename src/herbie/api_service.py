@@ -24,10 +24,11 @@ from herbie.api_models import (
     ReadinessChecks,
     ReadinessResponse,
 )
-from herbie.assistant_response import AssistantResponse
+from herbie.assistant_response import AssistantResponse, FrameworkStage
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
 from herbie.editorial_images import plan_images, select_images
+from herbie.image_search import VisualSubject
 from herbie.llm import Target
 from herbie.llm_config import configured_targets, environment
 from herbie.llm_providers import OVH_FREE_OLALA, InferbaseProvider, OvhFreeProvider
@@ -42,8 +43,9 @@ from herbie.provider_registry import (
     save_evidence,
     v2_environment,
 )
-from herbie.query_resolution import continuity, registry, resolve, with_marvel_registry
+from herbie.query_resolution import registry, with_marvel_registry
 from herbie.rag import RagResult, RagSettings
+from herbie.response_framework import finalize_framework, prepare_framework
 from herbie.retrieval import prepare
 from herbie.upstash_index import UpstashIndex, connect
 from herbie.vector_store import CloudError
@@ -498,24 +500,49 @@ class ApiService:
                 free_confirmed=True,
             )
 
-            def media_plan(answer=""):
-                detected = continuity(request.message, None)
-                return plan_images(
-                    request.message,
-                    resolve(request.message, names),
-                    scope or detected.media or detected.universes,
-                    messages,
-                    env.get("HERBIE_WIKIMEDIA_CONTACT", ""),
-                    names=names,
-                    env=env,
-                    provider=self.settings.image_provider,
-                    database=self.settings.conversation_db,
-                    event=event,
-                    answer=answer,
-                )
-
             use_images = self.settings.editorial_images and deadline.remaining() > 4
-            images = media_plan() if use_images else {}
+            framework_state = None
+            image_tasks = {}
+
+            def prepare_turn(data, evidence_map):
+                nonlocal framework_state, image_tasks
+                framework_state = prepare_framework(request.message, data, evidence_map)
+                event(
+                    "framework",
+                    "prepared",
+                    subjects=len(framework_state.primary_subjects),
+                    structured_facts=len(framework_state.facts),
+                    sourced_relationships=len(framework_state.relationships),
+                )
+                if use_images:
+                    identities = (
+                        framework_state.primary_subjects or framework_state.contextual_subjects
+                    )
+                    visual_subjects = [
+                        (
+                            item.name,
+                            VisualSubject(
+                                item.name,
+                                entity_id=item.entity_id,
+                                continuity=framework_state.continuity or item.continuity,
+                            ),
+                        )
+                        for item in identities
+                    ]
+                    image_tasks = plan_images(
+                        request.message,
+                        (),
+                        scope,
+                        messages,
+                        env.get("HERBIE_WIKIMEDIA_CONTACT", ""),
+                        names=names,
+                        env=env,
+                        provider=self.settings.image_provider,
+                        database=self.settings.conversation_db,
+                        event=event,
+                        prepared_subjects=visual_subjects,
+                    )
+
             try:
                 answer, response = converse(
                     request.message,
@@ -528,9 +555,14 @@ class ApiService:
                     deadline.remaining,
                     self.settings.upstream_timeout,
                     event,
-                    stream_preview=deadline.preview,
-                    register_stream=deadline.register_stream,
+                    # Framework responses are finalized as a whole; raw provider
+                    # fragments are never exposed through chat progress.
+                    stream_preview=None,
+                    register_stream=(
+                        deadline.register_stream if request.progress_id is not None else None
+                    ),
                     stage_timeouts=self.settings.model_timeouts.get(f"{provider}:{selected}"),
+                    on_context=prepare_turn,
                 )
             except ApiError as exc:
                 event("turn", exc.code)
@@ -586,12 +618,47 @@ class ApiService:
                     "generation_failed",
                     f"The provider did not return a valid turn. Reference {trace}.",
                 ) from None
+        framework_degraded = framework_state is None
         if use_images and response.v2 and not response.abstained:
-            if not images and deadline.remaining() > 2:
-                images = media_plan(answer)
             response.v2.illustrations = select_images(
-                images, answer, deadline.remaining(), request.message
+                image_tasks, answer, max(0, deadline.remaining() - 0.25), request.message
             )
+            unfinished = any(not future.done() for future in image_tasks.values())
+            if not image_tasks:
+                visual_outcome = FrameworkStage(
+                    status="not_applicable", reason="no_resolved_visual_subjects"
+                )
+            elif unfinished:
+                visual_outcome = FrameworkStage(status="unavailable", reason="turn_deadline")
+            elif response.v2.illustrations:
+                visual_outcome = FrameworkStage(status="completed")
+            else:
+                visual_outcome = FrameworkStage(status="unavailable", reason="no_eligible_assets")
+        else:
+            visual_outcome = FrameworkStage(
+                status="not_applicable" if not use_images else "unavailable",
+                reason=None if not use_images else "response_not_eligible",
+            )
+        if framework_state is not None:
+            try:
+                response.framework = finalize_framework(
+                    framework_state,
+                    response,
+                    response.v2.illustrations if response.v2 else [],
+                    visual_outcome=visual_outcome,
+                )
+                framework_degraded = response.framework.completion_outcome != "completed" or any(
+                    stage.status in {"failed", "unavailable"}
+                    for stage in response.framework.stage_outcomes.values()
+                )
+                event(
+                    "framework",
+                    "degraded" if framework_degraded else "complete",
+                    outcome=response.framework.completion_outcome,
+                )
+            except (KeyError, TypeError, ValueError, StopIteration) as exc:
+                framework_degraded = True
+                event("framework", "failed", reason=type(exc).__name__)
         deadline.remaining()
         result = ChatResponse(answer=answer, **response.model_dump())
         if snapshot is not None:
@@ -660,7 +727,12 @@ class ApiService:
                     event("qualification", "storage_error")
             else:
                 event("qualification", "pending", reason="no_complete_generation_turn")
-        event("turn", "ok", persisted=snapshot is not None)
+        event(
+            "turn",
+            "ok",
+            persisted=snapshot is not None,
+            framework="degraded" if framework_degraded else "complete",
+        )
         return result
 
     def chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
