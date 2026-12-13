@@ -112,6 +112,12 @@ def parse_answer(
     text = PAREN_REFS.sub(
         lambda match: " ".join(f"[{ref.strip()}]" for ref in match[1].split(",")), text
     )
+    text = re.sub(
+        r"(?:\[|【|［)\s*(e\d+(?:-s\d+)?(?:\s*[,;]\s*e\d+(?:-s\d+)?)+)\s*(?:\]|】|］)",
+        lambda match: " ".join(f"[{ref.strip().lower()}]" for ref in re.split("[,;]", match[1])),
+        text,
+        flags=re.I,
+    )
     # A marker on its own line belongs to the following paragraph.
     text = META_LINE.sub(r"\1\n", text.strip())
     blocks = BLOCK.split(MARKER_BOUNDARY.sub("\n\n", text))
@@ -151,7 +157,8 @@ def parse_answer(
     def reference_ids(value: str) -> tuple[str, ...]:
         return tuple(
             dict.fromkeys(
-                next(part for part in match.groups() if part) for match in REF.finditer(value)
+                next(part for part in match.groups() if part).lower()
+                for match in REF.finditer(value)
             )
         )
 
@@ -184,6 +191,9 @@ def parse_answer(
             degradation("model_link_removed")
         raw_refs = reference_ids(value)
         value = REF.sub("", value).strip()
+        if raw_refs:
+            value = re.sub(r"[ \t]+([,.!?;:])", r"\1", value)
+            value = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", value)
         if not value and basis != "quote":
             degradation("orphan_reference_removed" if raw_refs else "empty_block_removed")
             continue

@@ -286,7 +286,19 @@ def qualification(
     if result.credential_fingerprint and not compare_digest(
         result.credential_fingerprint, credential_fingerprint(env, provider)
     ):
-        return None
+        # An older per-model proof may belong to a different key.
+        try:
+            result = Evidence.model_validate(data.get(provider))
+        except ValidationError:
+            return None
+        if (
+            result.model != selected
+            or not result.credential_fingerprint
+            or not compare_digest(
+                result.credential_fingerprint, credential_fingerprint(env, provider)
+            )
+        ):
+            return None
     if (
         result.free_confirmed or result.managed_no_fallback or result.application_qualified
     ) and not result.credential_fingerprint:

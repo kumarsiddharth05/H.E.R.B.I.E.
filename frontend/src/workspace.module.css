@@ -490,8 +490,8 @@
 .failedActions button { border: 1px solid var(--line); }
 .historyRow { display: flex; min-width: 0; }
 .historyRow > button:first-child { flex: 1; min-width: 0; }
-.historyRow > .historyOptions { visibility: hidden; flex: 0 0 34px; padding-inline: 8px; justify-content: center; }
-.historyRow:hover > .historyOptions, .historyRow:focus-within > .historyOptions { visibility: visible; }
+.historyRow > .historyOptions { opacity: .65; flex: 0 0 34px; padding-inline: 8px; justify-content: center; }
+.historyRow:hover > .historyOptions, .historyRow:focus-within > .historyOptions { opacity: 1; }
 .historyMenu { position: fixed; inset: auto; margin: 0; padding: 4px; min-width: 185px; border: 1px solid var(--line); border-radius: 7px; background: var(--overlay-surface); color: var(--ink); box-shadow: var(--shadow); }
 .historyMenu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; border-radius: 4px; padding: 0 9px; text-align: left; font-size: .875rem; background: transparent; }
 .historyMenu button:is(:hover, :focus-visible) { background: var(--hover); }
@@ -499,7 +499,7 @@
 .inlineSource { font-size: .78em; min-height: 24px; padding: 0 4px; }
 .sourceDetail { background: transparent; border: 0; border-radius: 0; padding: 8px 7px 16px; }
 .sourceExcerpt { background: var(--raised); border-inline-start: 2px solid var(--primary); padding: 10px 12px; }
-@media (pointer: coarse) { .historyRow > .historyOptions { visibility: visible; } }
+@media (pointer: coarse) { .historyRow > .historyOptions { opacity: 1; } }
 @media (max-width: 560px) {
   .suggestions { grid-template-columns: minmax(0, 1fr); }
   .welcome { padding-top: 25px; }

@@ -87,8 +87,6 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
   const v2 = response?.v2;
   const citations = response?.citations ?? [];
   const segments = v2?.segments ?? [];
-  const needsCaveat = segments.some(segment => segment.basis === "general" && segment.text.trim())
-    && !segments.some(segment => /couldn.t (?:verify|confirm|establish)|sources (?:do not|don.t)|cannot verify/i.test(segment.text));
   const openSources = (sourceId?: string) => {
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
@@ -103,9 +101,6 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
       })} />
     </div>) : <p className={styles.answer}>{message.text}</p>}
     {v2?.incomplete && <p className={styles.responseNote} role="status">My reply was cut short.</p>}
-    {needsCaveat && !v2?.retrieval_unavailable && <p className={styles.responseNote}>
-      I couldn’t verify {citations.length ? "every detail" : "these details"} in the sources I found.
-    </p>}
     {response?.v2?.retrieval_unavailable && <p className={styles.responseNote}>I couldn’t check all of my sources for this reply.</p>}
     {!!response?.unanswered.length && <div className={styles.unanswered}>
       <strong>Still unanswered</strong>

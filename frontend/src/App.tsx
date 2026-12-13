@@ -318,7 +318,7 @@ export function App() {
             {!selectedModel && <option value={ws.selection} disabled>Choose a model</option>}
             {modelProviders.map(group => <optgroup key={group.name} label={group.name}>
               {group.choices.map(model => <option key={model.value} value={model.value} disabled={!model.available} title={model.reason}>
-                {model.value === ws.selection && model.label !== group.name ? `${group.name} · ` : ""}
+                {model.label !== group.name ? `${group.name} · ` : ""}
                 {model.label}{!model.available ? ` · ${model.availability_state.replaceAll("_", " ")}` : model.experimental ? " · Experimental" : ""}
               </option>)}
             </optgroup>)}
