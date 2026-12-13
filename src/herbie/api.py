@@ -78,12 +78,12 @@ class _Workers:
         try:
             return await asyncio.wait_for(asyncio.shield(worker), timeout=timeout)
         except TimeoutError:
-            deadline.cancelled.set()
+            await asyncio.to_thread(deadline.stop)
             raise ApiError(
                 504, "request_timeout", "The request exceeded its execution deadline."
             ) from None
         except asyncio.CancelledError:
-            deadline.cancelled.set()
+            await asyncio.to_thread(deadline.stop)
             raise
 
 
@@ -95,6 +95,7 @@ def create_app(
     )
     service = service or ApiService(settings)
     workers = _Workers(settings.max_in_flight)
+    previews: dict[UUID4, str] = {}
     active_turns: dict[UUID4, tuple[Deadline, str]] = {}
     app = FastAPI(
         title="H.E.R.B.I.E. API",
@@ -208,6 +209,12 @@ def create_app(
                 active_turns[key] = (deadline, phase)
 
         deadline.progress = lambda phase: loop.call_soon_threadsafe(publish, phase)
+
+        def preview(text: str) -> None:
+            if (entry := active_turns.get(key)) and entry[0] is deadline:
+                previews[key] = text
+
+        deadline.preview = lambda text: loop.call_soon_threadsafe(preview, text)
         try:
             return await workers.run(
                 lambda deadline: service.chat(payload, deadline),
@@ -216,6 +223,7 @@ def create_app(
             )
         finally:
             del active_turns[key]
+            previews.pop(key, None)
 
     @app.get("/api/v1/chat/progress/{key}", response_model=TurnProgress, tags=["chat"])
     async def chat_progress(key: UUID4, response: Response):
@@ -224,7 +232,10 @@ def create_app(
         if entry is None:
             raise ApiError(404, "turn_not_active", "The turn is not active.")
         response.headers["Cache-Control"] = "no-store"
-        return {"phase": "cancelling" if entry[0].cancelled.is_set() else entry[1]}
+        return {
+            "phase": "cancelling" if entry[0].cancelled.is_set() else entry[1],
+            "preview": previews.get(key, ""),
+        }
 
     @app.delete("/api/v1/chat/progress/{key}", status_code=204, tags=["chat"])
     async def stop_chat(key: UUID4) -> Response:
@@ -232,7 +243,7 @@ def create_app(
         entry = active_turns.get(key)
         if entry is None:
             raise ApiError(404, "turn_not_active", "The turn is not active.")
-        entry[0].cancelled.set()
+        await asyncio.to_thread(entry[0].stop)
         return Response(status_code=204)
 
     @app.post(

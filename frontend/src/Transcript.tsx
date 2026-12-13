@@ -107,7 +107,6 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
       })} />
     </div>) : <p className={styles.answer}>{message.text}</p>}
     {v2?.incomplete && <p className={styles.responseNote} role="status">My reply was cut short.</p>}
-    {response?.v2?.retrieval_unavailable && <p className={styles.responseNote}>I couldn’t check all of my sources for this reply.</p>}
     {!!response?.unanswered.length && <div className={styles.unanswered}>
       <strong>Still unanswered</strong>
       <ul>{response.unanswered.map((entry, index) => <li key={index}>{entry}</li>)}</ul>

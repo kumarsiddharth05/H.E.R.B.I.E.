@@ -346,6 +346,9 @@ export function App() {
               <button className={styles.quietButton} disabled={busy} onClick={ws.dismissFailure}>Dismiss</button>
             </div>
           </div>}
+          {ws.interrupted && !ws.progress && <div className={styles.answer}>
+            <p>{ws.interrupted}</p><small>Incomplete reply</small>
+          </div>}
           {(ws.pending || ws.progress) && <div className={styles.pendingTurn}>
             {ws.pending && <div className={styles.userTurn}><p>{ws.pending}</p></div>}
             <p className={styles.waiting} role="status"><span /> {ws.progress ? {
@@ -353,6 +356,7 @@ export function App() {
               retrieval: "Looking for supporting sources…", compose: "Writing your reply…",
               validation: "Checking citations…", cancelling: "Cancelling your reply…",
             }[ws.progress.phase] : "Working on your reply…"}</p>
+            {ws.progress?.preview && <p className={styles.answer}>{ws.progress.preview}</p>}
             {ws.progress && <button className={styles.quietButton} type="button"
               disabled={["starting", "cancelling"].includes(ws.progress.phase)}
               onClick={() => void ws.cancelTurn()}>Cancel reply</button>}

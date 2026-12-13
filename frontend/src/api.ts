@@ -150,7 +150,7 @@ export const api = {
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
   capabilities: () => request<Capabilities>("/capabilities"),
-  progress: (id: string) => request<{ phase: TurnPhase }>(`/chat/progress/${id}`),
+  progress: (id: string) => request<{ phase: TurnPhase; preview?: string }>(`/chat/progress/${id}`),
   cancelTurn: (id: string) => request<void>(`/chat/progress/${id}`, "DELETE"),
   chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string, progressId?: string) =>
     request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}), ...(progressId ? { progress_id: progressId } : {}) }),

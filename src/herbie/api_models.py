@@ -173,6 +173,7 @@ class Capabilities(BaseModel):
 
 
 class TurnProgress(BaseModel):
+    preview: str = ""
     phase: Literal["starting", "decide", "retrieval", "compose", "validation", "cancelling"]
 
 

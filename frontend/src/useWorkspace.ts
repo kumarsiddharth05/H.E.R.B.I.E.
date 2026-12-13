@@ -31,7 +31,9 @@ export function useWorkspace() {
     localStorage.setItem("herbie-v2-provider", selection);
   }, [selection]);
   const [pending, setPending] = useState("");
-  const [progress, setProgress] = useState<{ id: string; phase: TurnPhase } | null>(null);
+  const [interrupted, setInterrupted] = useState("");
+  const latestPreview = useRef("");
+  const [progress, setProgress] = useState<{ id: string; phase: TurnPhase; preview?: string } | null>(null);
   const progressId = progress?.id;
   useEffect(() => {
     if (!progressId) return;
@@ -39,8 +41,11 @@ export function useWorkspace() {
     let timer: number;
     async function poll(id: string) {
       try {
-        const { phase } = await api.progress(id);
-        if (active) setProgress(old => old?.id === id ? { id, phase } : old);
+        const { phase, preview } = await api.progress(id);
+        if (active) {
+          latestPreview.current = preview ?? "";
+          setProgress(old => old?.id === id ? { id, phase, preview } : old);
+        }
       } catch { /* The turn may not be registered yet or may have finished. */ }
       if (active) timer = window.setTimeout(() => void poll(id), 900);
     }
@@ -61,9 +66,14 @@ export function useWorkspace() {
   async function chatTurn(id: string, question: string, regenerate?: string) {
     const v2 = capabilities?.engine === "v2";
     const key = v2 ? crypto.randomUUID() : undefined;
+    latestPreview.current = "";
+    setInterrupted("");
     if (key) setProgress({ id: key, phase: "starting" });
     try {
       return await api.chat(id, question, null, v2 ? provider : undefined, v2 ? model : undefined, regenerate, key);
+    } catch (error) {
+      if (key) setInterrupted(latestPreview.current);
+      throw error;
     } finally {
       if (key) setProgress(null);
     }
@@ -80,6 +90,7 @@ export function useWorkspace() {
   const transcriptRef = useRef<HTMLDivElement>(null);
 
   function selectConversation(conversation: Conversation | null) {
+    setInterrupted("");
     setCurrent(conversation);
     setFailed(loadFailure(conversation?.id));
     const url = new URL(window.location.href);
@@ -291,7 +302,7 @@ export function useWorkspace() {
 
   return {
     regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, pending, failed, transcriptRef,
-    setDraft, capabilities, providerOption, selection, setSelection, progress, cancelTurn, canSend, start, open, send, rename, remove, older,
+    setDraft, capabilities, providerOption, selection, setSelection, progress, interrupted, cancelTurn, canSend, start, open, send, rename, remove, older,
     dismissFailure: () => { saveFailure(current?.id, null); setNotice(""); },
     retry: () => send(undefined, true),
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),

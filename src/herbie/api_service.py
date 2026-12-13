@@ -63,6 +63,22 @@ class Deadline:
         self.ends_at = monotonic() + seconds
         self.cancelled = Event()
         self.progress: Callable[[str], None] = lambda _: None
+        self.preview: Callable[[str], None] | None = None
+        self.close_stream: Callable[[], None] | None = None
+
+    def stop(self) -> None:
+        self.cancelled.set()
+        if close := self.close_stream:
+            try:
+                close()
+            except (httpx.HTTPError, OSError):
+                pass
+
+    def register_stream(self, close: Callable[[], None] | None) -> None:
+        self.close_stream = close
+        if close and self.cancelled.is_set():
+            self.stop()
+            self.remaining()
 
     def remaining(self) -> float:
         seconds = self.ends_at - monotonic()
@@ -504,6 +520,8 @@ class ApiService:
                     deadline.remaining,
                     self.settings.upstream_timeout,
                     event,
+                    stream_preview=deadline.preview,
+                    register_stream=deadline.register_stream,
                     stage_timeouts=self.settings.model_timeouts.get(f"{provider}:{selected}"),
                 )
             except ApiError as exc:

@@ -503,13 +503,13 @@ def test_v2_progress_and_cancellation_prevent_compose_and_persistence(vertical):
         )
         try:
             assert entered.wait(5)
-            assert api.get(progress).json() == {"phase": "compose"}
+            assert api.get(progress).json()["phase"] == "compose"
             duplicate = api.post(
                 "/api/v1/chat", json={"conversation_id": thread, "message": "Explore Venom"}
             )
             assert duplicate.json()["error"]["code"] == "turn_in_progress"
             assert api.delete(progress).status_code == 204
-            assert api.get(progress).json() == {"phase": "cancelling"}
+            assert api.get(progress).json()["phase"] == "cancelling"
         finally:
             released.set()
         response = future.result(timeout=5)
@@ -747,3 +747,110 @@ def test_subject_retry_targets_only_missing_entities_and_reserves_a_slot():
     assert [passage.entity_id for passage in evidence.values()][:2] == ["Doctor Doom", "Magneto"]
     assert len(evidence) <= 5
     assert all(p.entity_id != "Venom" for p in evidence.values())
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who created Deadpool?",
+        "Let's explore the tragedy of Galactus.",
+        "Why does Doctor Doom hate Reed Richards?",
+        "But does he genuinely believe he is saving humanity?",
+        "How does his philosophy differ from Magneto's?",
+        "How are Venom, Carnage and Toxin related?",
+        "What if Galactus no longer needed to consume planets?",
+        "How does Scarlet Witch differ between comics and the MCU?",
+    ],
+)
+def test_natural_prose_contract_keeps_original_question_in_one_call(vertical, question):
+    api, model, _, _ = vertical
+    model.responses.append("There are several ways to interpret that.")
+    result = api.post("/api/v1/chat", json={"message": question})
+    assert result.status_code == 200
+    assert result.json()["answer"] == "There are several ways to interpret that."
+    ((request, data),) = model.calls
+    assert data["question"] == question
+    assert "excerpts" not in data
+    assert "[general]" not in request.messages[0].content
+    assert request.mode == "text"
+
+
+def test_plain_prose_admits_grouped_request_local_citations():
+    source = passage(hit(), 1, 1)
+    segments, citations = parse_answer(
+        "Brock hosted Venom [e1, e2, e99]. [[unrecognized]]",
+        {"e1": source, "e2": source},
+        None,
+        lambda *args, **kwargs: None,
+        plain_prose=True,
+    )
+    assert segments[0].text.startswith("Brock hosted Venom.")
+    assert [citation.id for citation in citations] == ["e1", "e2"]
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_provider_stream_preview_and_persistence(vertical, monkeypatch, cancelled):
+    from herbie.llm_providers import GroqProvider
+
+    api, _, _, service = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    waiting = Event()
+    closed = Event()
+    release = Event()
+    calls = []
+
+    class LiveFixture(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"Partial reply"}}]}\n\n'
+            waiting.set()
+            assert release.wait(5)
+            if not closed.is_set():
+                yield (
+                    b'data: {"choices":[{"delta":{"content":" is complete."},'
+                    b'"finish_reason":"stop"}]}\n\n'
+                )
+                yield b"data: [DONE]\n\n"
+
+        def close(self):
+            closed.set()
+            release.set()
+
+    def upstream(request):
+        calls.append(request)
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=LiveFixture()
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(upstream)) as client:
+        adapter = GroqProvider(client, "fixture")
+        monkeypatch.setattr(
+            service, "model_target", lambda *_: Target("groq", "openai/gpt-oss-120b", adapter)
+        )
+        key = str(uuid4())
+        progress = f"/api/v1/chat/progress/{key}"
+        with api, ThreadPoolExecutor() as executor:
+            future = executor.submit(
+                api.post,
+                "/api/v1/chat",
+                json={
+                    "conversation_id": thread,
+                    "message": "Hi",
+                    "progress_id": key,
+                },
+            )
+            try:
+                assert waiting.wait(5)
+                assert api.get(progress).json()["preview"] == "Partial reply"
+                if cancelled:
+                    assert api.delete(progress).status_code == 204
+                else:
+                    release.set()
+                assert future.result(timeout=5).status_code == (409 if cancelled else 200)
+            finally:
+                release.set()
+    assert len(calls) == 1
+    assert closed.is_set()
+    messages = api.get(f"/api/v1/conversations/{thread}").json()["messages"]
+    assert [entry["text"] for entry in messages] == (
+        [] if cancelled else ["Hi", "Partial reply is complete."]
+    )

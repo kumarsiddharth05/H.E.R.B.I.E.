@@ -308,6 +308,103 @@ def chat_response(
     return ProviderResponse(content, reported, usage, served, diagnostics)
 
 
+def preview_text(text: str) -> str:
+    clean = final_text(text) or ""
+    clean = re.sub(r"(?m)^\s*\[\[(?:followup|clarify)\]\].*$", "", clean, flags=re.I)
+    clean = re.sub(r"(?:\[|【|［)[^\]】］\n]*(?:\]|】|］)", "", clean)
+    clean = re.sub(r"\(\s*e\d+(?:-s\d+)?(?:\s*,\s*e\d+(?:-s\d+)?)*\s*\)", "", clean, flags=re.I)
+    return re.sub(r"(?:\[|【|［|<|\()[^\]】］>\)\n]*\Z", "", clean).strip()
+
+
+def stream_completion(client, url, headers, body, request, *, gemini=False):
+    """Read provider SSE incrementally and reuse the normal final-response validators."""
+    parts = []
+    finish = None
+    usage = None
+    model = None
+    ended = False
+    limits = httpx.Timeout(request.timeout, connect=min(request.timeout, 10))
+    try:
+        with client.stream("POST", url, headers=headers, json=body, timeout=limits) as response:
+            if not response.is_success:
+                response.read()
+                try:
+                    return response, dictionary(response.json())
+                except ValueError:
+                    return response, {}
+            if "text/event-stream" not in response.headers.get("Content-Type", ""):
+                raise LLMError("invalid_response", "Provider did not return an event stream")
+            if request.register_stream:
+                request.register_stream(response.close)
+            for line in response.iter_lines():
+                if request.check_active:
+                    request.check_active()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    ended = True
+                    break
+                chunk = dictionary(json.loads(data))
+                if chunk.get("error") or dictionary(chunk.get("promptFeedback")).get("blockReason"):
+                    raise LLMError("invalid_response", "Provider reported an error in the stream")
+                if gemini:
+                    model = chunk.get("modelVersion") or model
+                    usage = chunk.get("usageMetadata") or usage
+                    first = (chunk.get("candidates") or [{}])[0]
+                    finish = first.get("finishReason") or finish
+                    delta = "".join(
+                        item.get("text", "")
+                        for item in dictionary(first.get("content")).get("parts", [])
+                        if not item.get("thought")
+                    )
+                else:
+                    model = chunk.get("model") or model
+                    usage = (
+                        chunk.get("usage") or dictionary(chunk.get("x_groq")).get("usage") or usage
+                    )
+                    first = (chunk.get("choices") or [{}])[0]
+                    finish = first.get("finish_reason") or finish
+                    message = dictionary(first.get("delta"))
+                    if message.get("refusal"):
+                        raise LLMError("invalid_response", "The provider declined the request")
+                    delta = message.get("content") or ""
+                if delta:
+                    parts.append(delta)
+                    request.preview(preview_text("".join(parts)))
+            if request.check_active:
+                request.check_active()
+            if not finish or (not gemini and not ended):
+                raise LLMError("invalid_response", "The provider stream ended before completion")
+    except httpx.TimeoutException:
+        if request.check_active:
+            request.check_active()
+        raise LLMError("timeout", "The provider stream timed out") from None
+    except (httpx.TransportError, httpx.StreamError):
+        if request.check_active:
+            request.check_active()
+        raise LLMError("connection", "The provider stream was interrupted") from None
+    except (ValueError, TypeError, AttributeError, IndexError):
+        raise LLMError("invalid_response", "The provider returned a malformed stream") from None
+
+    finally:
+        if request.register_stream:
+            request.register_stream(None)
+
+    text = "".join(parts)
+    if gemini:
+        return response, {
+            "modelVersion": model,
+            "usageMetadata": usage,
+            "candidates": [{"finishReason": finish, "content": {"parts": [{"text": text}]}}],
+        }
+    return response, {
+        "model": model,
+        "usage": usage,
+        "choices": [{"finish_reason": finish, "message": {"content": text}}],
+    }
+
+
 class GroqProvider:
     def __init__(self, client: httpx.Client, key: str):
         self.client = client
@@ -327,13 +424,14 @@ class GroqProvider:
                 body["reasoning_format"] = "hidden"
         if request.mode == "prompt":
             body["response_format"] = {"type": "json_object"}
-        response, payload = post(
-            self.client,
-            "https://api.groq.com/openai/v1/chat/completions",
-            {"Authorization": f"Bearer {self._key}"},
-            body,
-            request.timeout,
-        )
+        endpoint = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {self._key}"}
+        if request.preview and request.mode == "text":
+            response, payload = stream_completion(
+                self.client, endpoint, headers, {**body, "stream": True}, request
+            )
+        else:
+            response, payload = post(self.client, endpoint, headers, body, request.timeout)
         wait = seconds(response.headers.get("Retry-After"))
         if wait is None and response.status_code == 429:
             resets = [
@@ -747,13 +845,21 @@ class GeminiProvider:
             body["contents"][0]["parts"] = [*system, *body["contents"][0]["parts"]]
         elif system:
             body["systemInstruction"] = {"parts": system}
-        response, payload = post(
-            self.client,
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            {"x-goog-api-key": self._key},
-            body,
-            request.timeout,
-        )
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}"
+        headers = {"x-goog-api-key": self._key}
+        if request.preview and request.mode == "text" and not gemma:
+            response, payload = stream_completion(
+                self.client,
+                f"{endpoint}:streamGenerateContent?alt=sse",
+                headers,
+                body,
+                request,
+                gemini=True,
+            )
+        else:
+            response, payload = post(
+                self.client, f"{endpoint}:generateContent", headers, body, request.timeout
+            )
         raw = dictionary(payload.get("usageMetadata"))
         completion = token_count(raw.get("candidatesTokenCount"))
         thoughts = token_count(raw.get("thoughtsTokenCount"))

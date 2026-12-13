@@ -53,7 +53,17 @@ def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
             questions.append(value)
             if len(questions) == 3:
                 break
-    answer = FOLLOWUP.sub("", text).rstrip()
+    answer = re.sub(r"(?im)^[ \t]*\[\[(?:followup|clarify)\b[^\n]*$", "", text).rstrip()
+    closing = re.split(r"(?<=[.!?])\s+", answer)[-1] if answer.endswith("?") else ""
+    if closing:
+        words = set(question_key(closing).split())
+        questions = [
+            value
+            for value in questions
+            if len(words & set(question_key(value).split()))
+            / max(1, len(words | set(question_key(value).split())))
+            < 0.75
+        ]
     # A provider may leave a heading above the extracted follow-up lines.
     lines = answer.splitlines()
     if lines and re.fullmatch(r"[ \t]{0,3}#{1,6}[ \t]+.+", lines[-1]):
@@ -92,6 +102,7 @@ def parse_answer(
     direct: bool = False,
     universe: str | None = None,
     quotes: dict[str, tuple[str, str]] | None = None,
+    plain_prose: bool = False,
 ) -> tuple[list[Segment], list[CitationResponse]]:
     def degradation(reason: str) -> None:
         event("verify", "degraded", reason=reason)
@@ -185,6 +196,13 @@ def parse_answer(
         scope = label_scope(label)
         if label:
             value = value[label.end() :].strip()
+        if plain_prose:
+            value = re.sub(
+                r"\[(?:general|sourced|conversation|speculation|quote)(?:\|[\w -]+)?\]",
+                "",
+                value,
+                flags=re.I,
+            ).strip()
         value, link_count = LINK.subn(r"\1", value)
         value, url_count = URL.subn("", value)
         if link_count or url_count:
@@ -197,6 +215,21 @@ def parse_answer(
         if not value and basis != "quote":
             degradation("orphan_reference_removed" if raw_refs else "empty_block_removed")
             continue
+        if plain_prose and not label and not direct and raw_refs:
+            basis = "sourced"
+        if plain_prose and not label and required_scope:
+            detected = continuity(value, None)
+            if (
+                detected.media
+                and required_scope in MEDIUM
+                and required_scope not in detected.media
+                or detected.universes
+                and universe
+                and universe not in detected.universes
+            ):
+                degradation("continuity_block_removed")
+                continue
+            scope = required_scope
         if required_scope and (not direct or basis != "conversation") and scope != required_scope:
             detected = continuity(value, None)
             incompatible = detected.universes or any(

@@ -40,6 +40,11 @@ class GenerationRequest:
     schema: dict | None = None
     reasoning_effort: Literal["low", "medium", "high", "minimal", "none"] | None = None
     allow_partial_text: bool = False
+    preview: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
+    check_active: Callable[[], object] | None = field(default=None, repr=False, compare=False)
+    register_stream: Callable[[Callable[[], None] | None], None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True)
