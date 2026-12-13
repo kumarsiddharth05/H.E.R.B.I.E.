@@ -241,7 +241,6 @@ def test_openrouter():
     free_models = []
 
     for model in models:
-        model_id = model.get("id", "")
         pricing = model.get("pricing") or {}
 
         try:
