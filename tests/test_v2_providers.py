@@ -275,8 +275,4 @@ def test_v3_exact_registry_and_capability_states(tmp_path, monkeypatch):
         lightning = next(row for row in nvidia["models"] if row["id"] == model)
         assert lightning["standalone_verified"] and not lightning["application_qualified"]
         assert lightning["available"] and lightning["decide_tokens"] == 4096
-        denied = api.post(
-            "/api/v1/chat", json={"message": "Who is Doom?", "provider": "nvidia", "model": model}
-        )
-        assert denied.status_code == 409
-        assert denied.json()["error"]["code"] == "model_qualification_required"
+        assert lightning["availability_state"] == "ready"

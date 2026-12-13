@@ -505,14 +505,3 @@
   .welcome { padding-top: 25px; }
   .send { padding-inline: 9px; }
 }
-
-
-.modelsLink { margin: 0 16px 16px; padding: 10px; border: 1px solid var(--line); border-radius: 5px; background: transparent; text-align: left; }
-.modelSettings { padding: 0 16px 16px; overflow-y: auto; }
-.modelSettings > p { color: var(--muted); font-size: .875rem; line-height: 1.5; }
-.modelSettings h3 { color: var(--muted); font-size: .8125rem; font-weight: 600; margin: 18px 0 4px; }
-.modelTrial { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
-.modelTrial strong, .modelTrial small { display: block; }
-.modelTrial small { margin-top: 3px; color: var(--muted); }
-.modelTrial button { border: 1px solid var(--line); }
-.modelTrial button:disabled { opacity: .55; }

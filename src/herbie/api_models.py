@@ -1,8 +1,9 @@
 """Public FastAPI contracts and server-owned runtime settings."""
 
+import json
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
@@ -10,8 +11,10 @@ from pydantic import UUID4, BaseModel, ConfigDict, Field, field_validator
 from herbie.assistant_response import AssistantResponse
 from herbie.conversation import TITLE_LIMIT
 from herbie.llm_config import environment
-from herbie.provider_registry import ProviderName
+from herbie.provider_registry import MODELS, ProviderName
 from herbie.query_resolution import continuity, normalize
+
+StageSeconds = Annotated[float, Field(gt=0, le=120)]
 
 
 class ApiSettings(BaseModel):
@@ -21,6 +24,7 @@ class ApiSettings(BaseModel):
     cors_origins: tuple[str, ...] = ()
     request_timeout: float = Field(60, gt=0, le=300)
     upstream_timeout: float = Field(20, gt=0, le=120)
+    model_timeouts: dict[str, tuple[StageSeconds, StageSeconds]] = Field(default_factory=dict)
     readiness_timeout: float = Field(5, gt=0, le=30)
     max_in_flight: int = Field(4, ge=1, le=16)
     editorial_images: bool = False
@@ -49,6 +53,14 @@ class ApiSettings(BaseModel):
             result.append(origin)
         return tuple(dict.fromkeys(result))
 
+    @field_validator("model_timeouts")
+    @classmethod
+    def validate_model_timeouts(cls, values):
+        supported = {f"{provider}:{model}" for provider, model in MODELS}
+        if values.keys() - supported:
+            raise ValueError("Model timeouts require exact registered provider:model pairs")
+        return values
+
     @classmethod
     def from_environment(cls):
         env = environment()
@@ -64,7 +76,10 @@ class ApiSettings(BaseModel):
             "editorial_images": ("HERBIE_EDITORIAL_IMAGES", "true"),
         }
         return cls.model_validate(
-            {name: env.get(key, default) for name, (key, default) in defaults.items()}
+            {
+                **{name: env.get(key, default) for name, (key, default) in defaults.items()},
+                "model_timeouts": json.loads(env.get("HERBIE_API_MODEL_TIMEOUTS") or "{}"),
+            }
         )
 
 
@@ -109,7 +124,8 @@ class ProviderModelOption(BaseModel):
     reasoning_control: str | None = None
     decide_tokens: int | None = None
     compose_tokens: tuple[int, int, int] | None = None
-    stage_timeout_seconds: int | None = None
+    stage_timeout_seconds: float | None = None
+    compose_timeout_seconds: float | None = None
     upstream_streaming: bool = False
     returned_model: str | None = None
     available: bool
@@ -156,6 +172,10 @@ class Capabilities(BaseModel):
     providers: list[ProviderOption] = Field(default_factory=list)
 
 
+class TurnProgress(BaseModel):
+    phase: Literal["starting", "decide", "retrieval", "compose", "validation", "cancelling"]
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -166,7 +186,8 @@ class ChatRequest(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=120)
 
     regenerate_message_id: UUID4 | None = None
-    qualify_model: bool = False
+    qualify_model: bool = False  # Legacy client compatibility.
+    progress_id: UUID4 | None = None
 
     @field_validator("message")
     @classmethod

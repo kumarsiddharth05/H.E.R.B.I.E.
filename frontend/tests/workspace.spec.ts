@@ -88,7 +88,7 @@ async function stubApi(page: Page, v2 = false) {
     if (path === "/api/v1/chat") {
       const payload = request.postDataJSON();
       chat.push(payload);
-      if (payload.qualify_model && payload.model === "gemini-3.1-flash-lite") flashLiteQualified = true;
+      if (payload.model === "gemini-3.1-flash-lite") flashLiteQualified = true;
       if (payload.message.includes("quota")) {
         await route.fulfill({ status: 429, json: { error: { code: "provider_rate_limit", message: "Quota exhausted" } } });
         return;
@@ -343,24 +343,24 @@ test("theme preference persists and system follows browser preference", async ({
 });
 
 
-test("pending routes require explicit model testing and then enter their provider group", async ({ page }) => {
+test("selects pending routes in the header and sends ordinary turns", async ({ page }) => {
   const calls = await stubApi(page, true);
   await page.goto("/");
   const provider = page.getByLabel("Answer provider");
-  await expect(provider.locator('option[value="gemini|gemini-3.1-flash-lite"]')).toHaveCount(0);
+  const flashLite = "gemini|gemini-3.1-flash-lite";
+  await expect(provider.locator(`optgroup[label="Google Gemini"] option[value="${flashLite}"]`)).toBeEnabled();
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Model settings" }).click();
-  const trial = page.getByRole("dialog", { name: "Model settings" });
-  await expect(trial.getByText("Gemini 3.1 Flash-Lite")).toBeVisible();
-  await trial.getByRole("button", { name: "Test", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" }).getByText("Model settings")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await provider.selectOption(flashLite);
+  expect(calls).toHaveLength(0);
   const input = page.getByRole("textbox", { name: "Ask a Marvel question" });
   await input.fill("What is Thor's hammer called?");
   await input.press("Enter");
   await expect(page.getByRole("article")).toBeVisible();
-  expect(calls[0]?.qualify_model).toBe(true);
-  await expect(provider.locator('optgroup[label="Google Gemini"] option[value="gemini|gemini-3.1-flash-lite"]')).toHaveCount(1);
+  await expect(provider).toHaveValue(flashLite);
   await input.fill("Who can wield it?");
   await input.press("Enter");
   await expect.poll(() => calls.length).toBe(2);
-  expect(calls[1]?.qualify_model).toBeUndefined();
+  expect(calls.every(call => call.qualify_model === undefined)).toBe(true);
 });

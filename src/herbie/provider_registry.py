@@ -131,6 +131,9 @@ class ModelProfile:
     experimental: bool = False
     streaming: bool = True
 
+    decide_reasoning: str | None = None
+    compose_timeout: int | None = None
+
 
 MODELS: dict[tuple[ProviderName, str], ModelProfile] = {
     ("groq", "openai/gpt-oss-120b"): ModelProfile("GPT-OSS 120B", 2.32, "native", "low"),
@@ -142,7 +145,15 @@ MODELS: dict[tuple[ProviderName, str], ModelProfile] = {
         "Gemini 3.8 Flash", 16.20, "native", "low", 1024, (1280, 2048, 3072), 35
     ),
     ("gemini", "gemini-3.6-flash"): ModelProfile(
-        "Gemini 3.6 Flash", 5.71, "native", "low", 1024, (1280, 2048, 3072), 32
+        "Gemini 3.6 Flash",
+        5.71,
+        "native",
+        "low",
+        640,
+        (1280, 2048, 3072),
+        45,
+        decide_reasoning="minimal",
+        compose_timeout=65,
     ),
     ("gemini", "gemini-3.1-flash-lite"): ModelProfile(
         "Gemini 3.1 Flash-Lite", 3.29, "native", "minimal", 768, (1024, 1536, 2304), 28
@@ -151,7 +162,13 @@ MODELS: dict[tuple[ProviderName, str], ModelProfile] = {
         "Gemma 4 31B", 36.00, decide=1536, compose=(2048, 3072, 4096), timeout=50, experimental=True
     ),
     ("nvidia", "nvidia/nemotron-3-ultra-550b-a55b"): ModelProfile(
-        "Nemotron Ultra 550B", 8.02, decide=1536, compose=(2048, 3072, 4096), timeout=40
+        "Nemotron Ultra 550B",
+        8.02,
+        decide=640,
+        compose=(2048, 3072, 4096),
+        timeout=50,
+        decide_reasoning="none",
+        compose_timeout=80,
     ),
     ("nvidia", NIM_SUPER): ModelProfile(
         "Nemotron Super VL 120B",

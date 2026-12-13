@@ -16,6 +16,7 @@ REFERENCE = r"(e-[\w-]+|e\d+(?:-s\d+)?|\d+|source[ _:-]+\d+)"
 REF = re.compile(
     rf"\[\s*{REFERENCE}\s*\]|【\s*{REFERENCE}\s*】|［\s*{REFERENCE}\s*］", re.IGNORECASE
 )
+PAREN_REFS = re.compile(r"\(\s*(e\d+(?:-s\d+)?(?:\s*,\s*e\d+(?:-s\d+)?){0,7})\s*\)", re.I)
 LINK = re.compile(r"!?\[([^\]\n]*)\]\(\s*[^)\n]*\)")
 URL = re.compile(r"(?i)(?:https?://|www\.)[^\s<>\])]+")
 REASONING = re.compile(r"<(?:think|analysis|reasoning)\b[^>]*>", re.IGNORECASE)
@@ -52,7 +53,12 @@ def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
             questions.append(value)
             if len(questions) == 3:
                 break
-    return FOLLOWUP.sub("", text).strip(), questions
+    answer = FOLLOWUP.sub("", text).rstrip()
+    # A provider may leave a heading above the extracted follow-up lines.
+    lines = answer.splitlines()
+    if lines and re.fullmatch(r"[ \t]{0,3}#{1,6}[ \t]+.+", lines[-1]):
+        lines.pop()
+    return "\n".join(lines).strip(), questions
 
 
 def _split_long(text: str):
@@ -101,6 +107,11 @@ def parse_answer(
     if not text.strip():
         degradation("empty_text")
         return [], []
+    # Normalize reference-only parentheses. Citation lookup still requires an
+    # explicit basis, a request-local ID and compatible continuity.
+    text = PAREN_REFS.sub(
+        lambda match: " ".join(f"[{ref.strip()}]" for ref in match[1].split(",")), text
+    )
     # A marker on its own line belongs to the following paragraph.
     text = META_LINE.sub(r"\1\n", text.strip())
     blocks = BLOCK.split(MARKER_BOUNDARY.sub("\n\n", text))

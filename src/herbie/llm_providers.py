@@ -1,10 +1,12 @@
 """Documented REST adapters for remote cloud generation."""
 
+import json
 import math
 import re
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from time import monotonic
 
 import httpx
 
@@ -85,18 +87,55 @@ def duration(value) -> float | None:
 
 
 def post(client: httpx.Client, url: str, headers: dict, body: dict, timeout: float):
+    started = monotonic()
+    timing = {
+        "request_body_bytes": len(
+            json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        )
+    }
     try:
-        response = client.post(url, headers=headers, json=body, timeout=timeout)
-    except httpx.TimeoutException:
-        raise LLMError("timeout", "The cloud provider request timed out") from None
+        limits = httpx.Timeout(timeout, connect=min(timeout, 10))
+        with client.stream("POST", url, headers=headers, json=body, timeout=limits) as response:
+            timing["response_headers_ms"] = round((monotonic() - started) * 1000)
+            timing["provider_http_status"] = response.status_code
+            content = bytearray()
+            for part in response.iter_bytes():
+                timing.setdefault("first_body_bytes_ms", round((monotonic() - started) * 1000))
+                content.extend(part)
+                if len(content) > 2 * 1024 * 1024:
+                    raise LLMError(
+                        "invalid_response",
+                        "Provider response exceeded the size limit",
+                        diagnostics=timing,
+                    )
+            timing["response_complete_ms"] = round((monotonic() - started) * 1000)
+        response.extensions["herbie_timing"] = timing
+    except httpx.TimeoutException as exc:
+        phase = {
+            httpx.ConnectTimeout: "connect",
+            httpx.ReadTimeout: "read_inactivity",
+            httpx.WriteTimeout: "write_inactivity",
+            httpx.PoolTimeout: "pool",
+        }.get(type(exc), "transport")
+        raise LLMError(
+            "timeout",
+            "The cloud provider request timed out",
+            diagnostics={**timing, "timeout_phase": phase},
+        ) from None
     except httpx.TransportError:
-        raise LLMError("connection", "The cloud provider connection failed") from None
+        raise LLMError(
+            "connection", "The cloud provider connection failed", diagnostics=timing
+        ) from None
     try:
-        payload = response.json()
+        payload = json.loads(content)
     except (ValueError, RecursionError):
         payload = None
     if response.is_success and not isinstance(payload, dict):
-        raise LLMError("invalid_response", "The cloud provider returned an unreadable response")
+        raise LLMError(
+            "invalid_response",
+            "The cloud provider returned an unreadable response",
+            diagnostics=timing,
+        )
     return response, dictionary(payload)
 
 
@@ -142,7 +181,11 @@ def error_for_status(
         retry_after=retry_after,
         usage=usage,
         serving_provider=serving_provider,
-        diagnostics={"quota_headers": quota_headers(response), "provider_http_status": status},
+        diagnostics={
+            **response.extensions.get("herbie_timing", {}),
+            "quota_headers": quota_headers(response),
+            "provider_http_status": status,
+        },
     )
 
 
@@ -243,6 +286,7 @@ def chat_response(
     if message.get("refusal"):
         reason = "REFUSAL"
     diagnostics = {
+        **response.extensions.get("herbie_timing", {}),
         "finish_reason": reason
         if reason in ("stop", "length", "tool_calls", "content_filter", "REFUSAL", "MAX_TOKENS")
         else ("missing" if reason is None else "other"),
@@ -419,11 +463,14 @@ class NvidiaNimProvider:
                 "for NVIDIA Super VL. Use explicit prompt mode or another target.",
                 sent=False,
             )
+        body = chat_body(model, request, "max_tokens")
+        if model == OPENROUTER_ULTRA.removesuffix(":free") and request.reasoning_effort == "none":
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         response, payload = post(
             self.client,
             "https://integrate.api.nvidia.com/v1/chat/completions",
             {"Authorization": f"Bearer {self._key}"},
-            chat_body(model, request, "max_tokens"),
+            body,
             request.timeout,
         )
         return chat_response(
@@ -747,6 +794,7 @@ class GeminiProvider:
         reason = first.get("finishReason")
         partial = request.mode == "text" and request.allow_partial_text and reason == "MAX_TOKENS"
         diagnostics = {
+            **response.extensions.get("herbie_timing", {}),
             "finish_reason": {
                 "STOP": "stop",
                 "MAX_TOKENS": "length",

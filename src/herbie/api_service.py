@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from threading import Event, Lock
@@ -61,10 +62,13 @@ class Deadline:
     def __init__(self, seconds: float):
         self.ends_at = monotonic() + seconds
         self.cancelled = Event()
+        self.progress: Callable[[str], None] = lambda _: None
 
     def remaining(self) -> float:
         seconds = self.ends_at - monotonic()
-        if self.cancelled.is_set() or seconds <= 0:
+        if self.cancelled.is_set():
+            raise ApiError(409, "request_cancelled", "The turn was cancelled.")
+        if seconds <= 0:
             raise ApiError(504, "request_timeout", "The request exceeded its execution deadline.")
         return seconds
 
@@ -248,7 +252,6 @@ class ApiService:
                     failure = seen.get("failure", evidence.failure if evidence else None)
                     available = target.adapter is not None
                     verified = qualified if profile else bool(evidence and evidence.compatible)
-                    verified |= bool(seen.get("decide") and seen.get("compose"))
                     if provider == "ovhcloud" and selected != OVH_FREE_OLALA:
                         status, reason = "billing_required", route.reason
                     elif cooldown or failure == "rate_limit":
@@ -276,16 +279,19 @@ class ApiService:
                     elif available and qualified:
                         status, reason = "ready", ""
                     elif available and profile:
-                        status, reason = (
-                            "qualification_pending",
-                            "Select this model for an explicit test turn.",
-                        )
+                        status, reason = "ready", ""
                     else:
                         status = "unverified"
                         reason = (
                             target.configuration_issue
                             or "Manual trial on the confirmed free route."
                         )
+                    decide_timeout, compose_timeout = self.settings.model_timeouts.get(
+                        f"{provider}:{selected}",
+                        (profile.timeout, profile.compose_timeout or profile.timeout)
+                        if profile
+                        else (self.settings.upstream_timeout, self.settings.upstream_timeout),
+                    )
                     models.append(
                         ProviderModelOption(
                             id=selected,
@@ -298,10 +304,11 @@ class ApiService:
                             decide_tokens=profile.decide if profile else None,
                             compose_tokens=profile.compose if profile else None,
                             stage_timeout_seconds=min(
-                                profile.timeout, int(self.settings.upstream_timeout)
-                            )
-                            if profile
-                            else None,
+                                decide_timeout, self.settings.upstream_timeout
+                            ),
+                            compose_timeout_seconds=min(
+                                compose_timeout, self.settings.upstream_timeout
+                            ),
                             upstream_streaming=bool(profile and profile.streaming),
                             returned_model=seen.get("returned_model"),
                             available=available
@@ -411,6 +418,8 @@ class ApiService:
         phases: set[str] = set()
 
         def event(phase: str, outcome: str, **metadata):
+            if outcome == "started" and phase in {"decide", "retrieval", "compose", "validation"}:
+                deadline.progress(phase)
             record = {
                 "time": datetime.now(UTC).isoformat(),
                 "trace": trace,
@@ -463,21 +472,6 @@ class ApiService:
                     target.configuration_issue or "The selected provider is not configured.",
                 )
             model_key = (provider, selected)
-            ordinary = model_key in BASELINE_MODELS or bool(
-                evidence and evidence.application_qualified
-            )
-            if model_key in MODELS and not ordinary and not request.qualify_model:
-                raise ApiError(
-                    409,
-                    "model_qualification_required",
-                    "Select this route for a qualification turn in model settings.",
-                )
-            if request.qualify_model and (model_key not in MODELS or not snapshot or replaced):
-                raise ApiError(
-                    422,
-                    "qualification_turn_required",
-                    "Qualification requires a new turn in a saved conversation.",
-                )
             proof = evidence or Evidence(
                 model=selected,
                 credential_fingerprint=credential_fingerprint(env, provider),
@@ -495,8 +489,11 @@ class ApiService:
                     deadline.remaining,
                     self.settings.upstream_timeout,
                     event,
-                    qualifying=request.qualify_model,
+                    stage_timeouts=self.settings.model_timeouts.get(f"{provider}:{selected}"),
                 )
+            except ApiError as exc:
+                event("turn", exc.code)
+                raise
             except TurnFailure as exc:
                 if exc.code == "billing" and model_key in MODELS:
                     try:
@@ -515,7 +512,10 @@ class ApiService:
                     ) from None
                 if exc.code == "timeout":
                     raise ApiError(
-                        504, "provider_timeout", "The selected provider timed out."
+                        504,
+                        "provider_timeout",
+                        "The selected provider timed out. You can retry or switch models. "
+                        f"Reference {trace}.",
                     ) from None
                 if exc.code in {
                     "authentication",
@@ -607,7 +607,7 @@ class ApiService:
                     "assistant_message_id": assistant_id,
                 }
             )
-        if request.qualify_model:
+        if model_key in MODELS and (not evidence or not evidence.application_qualified):
             complete_turn = (
                 {"decide", "compose"} <= phases
                 and response.v2

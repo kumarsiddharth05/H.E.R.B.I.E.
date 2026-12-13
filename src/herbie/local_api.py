@@ -25,9 +25,9 @@ def configure_local(
 
     if prefer_expanded_corpus:
         if not env.get("HERBIE_API_UPSTREAM_TIMEOUT"):
-            os.environ["HERBIE_API_UPSTREAM_TIMEOUT"] = "50"
+            os.environ["HERBIE_API_UPSTREAM_TIMEOUT"] = "80"
         if not env.get("HERBIE_API_REQUEST_TIMEOUT"):
-            os.environ["HERBIE_API_REQUEST_TIMEOUT"] = "110"
+            os.environ["HERBIE_API_REQUEST_TIMEOUT"] = "145"
 
     if offline:
         os.environ.update(

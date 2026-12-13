@@ -29,6 +29,7 @@ from herbie.api_models import (
     MessageResponse,
     PageInfo,
     ReadinessResponse,
+    TurnProgress,
     ValidationIssue,
 )
 from herbie.api_service import ApiError, ApiService, Deadline
@@ -55,12 +56,14 @@ class _Workers:
     def __init__(self, capacity: int):
         self.slots = BoundedSemaphore(capacity)
 
-    async def run[T](self, task: Callable[[Deadline], T], timeout: float) -> T:
+    async def run[T](
+        self, task: Callable[[Deadline], T], timeout: float, *, deadline: Deadline | None = None
+    ) -> T:
         if not self.slots.acquire(blocking=False):
             raise ApiError(
                 503, "server_busy", "All API execution slots are busy. Try again shortly."
             )
-        deadline = Deadline(timeout)
+        deadline = deadline or Deadline(timeout)
 
         def work() -> T:
             try:
@@ -92,6 +95,7 @@ def create_app(
     )
     service = service or ApiService(settings)
     workers = _Workers(settings.max_in_flight)
+    active_turns: dict[UUID4, tuple[Deadline, str]] = {}
     app = FastAPI(
         title="H.E.R.B.I.E. API",
         version="1.0.0",
@@ -184,9 +188,52 @@ def create_app(
     )
     async def chat(payload: ChatRequest) -> ChatResponse:
         """Return a grounded agent turn, optionally persisted to an existing conversation."""
-        return await workers.run(
-            lambda deadline: service.chat(payload, deadline), settings.request_timeout
-        )
+        if not payload.progress_id or settings.engine != "v2":
+            return await workers.run(
+                lambda deadline: service.chat(payload, deadline), settings.request_timeout
+            )
+        key = payload.progress_id
+        if key in active_turns:
+            raise ApiError(409, "turn_in_progress", "This request is already active.")
+        deadline = Deadline(settings.request_timeout)
+        active_turns[key] = (deadline, "starting")
+        loop = asyncio.get_running_loop()
+
+        def publish(phase: str) -> None:
+            if (
+                (entry := active_turns.get(key))
+                and entry[0] is deadline
+                and not deadline.cancelled.is_set()
+            ):
+                active_turns[key] = (deadline, phase)
+
+        deadline.progress = lambda phase: loop.call_soon_threadsafe(publish, phase)
+        try:
+            return await workers.run(
+                lambda deadline: service.chat(payload, deadline),
+                settings.request_timeout,
+                deadline=deadline,
+            )
+        finally:
+            del active_turns[key]
+
+    @app.get("/api/v1/chat/progress/{key}", response_model=TurnProgress, tags=["chat"])
+    async def chat_progress(key: UUID4, response: Response):
+        """Return the current phase for an active turn using its private request ID."""
+        entry = active_turns.get(key)
+        if entry is None:
+            raise ApiError(404, "turn_not_active", "The turn is not active.")
+        response.headers["Cache-Control"] = "no-store"
+        return {"phase": "cancelling" if entry[0].cancelled.is_set() else entry[1]}
+
+    @app.delete("/api/v1/chat/progress/{key}", status_code=204, tags=["chat"])
+    async def stop_chat(key: UUID4) -> Response:
+        """Stop an active turn before further steps or persistence."""
+        entry = active_turns.get(key)
+        if entry is None:
+            raise ApiError(404, "turn_not_active", "The turn is not active.")
+        entry[0].cancelled.set()
+        return Response(status_code=204)
 
     @app.post(
         "/api/v1/conversations",

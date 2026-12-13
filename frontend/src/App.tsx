@@ -8,7 +8,7 @@ import { conversationTitle, useWorkspace } from "./useWorkspace";
 import styles from "./workspace.module.css";
 
 type Theme = "system" | "light" | "dark";
-type Panel = "history" | "sources" | "rename" | "delete" | "settings" | "models";
+type Panel = "history" | "sources" | "rename" | "delete" | "settings";
 
 function getTheme(): Theme {
   const value = localStorage.getItem("herbie-theme");
@@ -293,29 +293,8 @@ export function App() {
       })),
     }] : [];
   }) ?? [];
-  const normal = (model: ModelOption) => (model.application_qualified ?? model.available) && !model.experimental;
   const currentGroup = modelProviders.find(group => group.choices.some(model => model.value === ws.selection));
   const selectedModel = currentGroup?.choices.find(model => model.value === ws.selection);
-  const trials = modelProviders.filter(group => group.choices.some(model => !normal(model)));
-  const modelSettings = <div className={styles.modelSettings}>
-    <p>Test a free route with one saved conversation turn. Decide and Compose must both finish before the model is qualified.</p>
-    {trials.map(group => <section key={group.name} aria-label={group.name}>
-      <h3>{group.name}</h3>
-      {group.choices.filter(model => !normal(model)).map(model => <div className={styles.modelTrial} key={model.value}>
-        <div><strong>{model.label}</strong><small>{model.experimental ? "Experimental · " : ""}{
-          model.application_qualified ? "Qualified" :
-          model.availability_state === "qualification_pending" ? "Standalone verified · app test pending"
-            : model.availability_state.replaceAll("_", " ")
-        }</small>{!model.available && model.reason && <small>{model.reason}</small>}</div>
-        <button className={styles.quietButton} disabled={busy || !model.available} onClick={() => {
-          ws.setSelection(model.value, !model.application_qualified);
-          setPanel(null);
-          if (!model.application_qualified) requestAnimationFrame(() => textarea.current?.focus());
-        }}>{model.application_qualified ? "Select" : "Test"}</button>
-      </div>)}
-    </section>)}
-    {!trials.length && <p>There are no pending models.</p>}
-  </div>;
 
   return <main className={`${styles.appShell} ${collapsed ? styles.collapsed : ""}`}>
     <aside className={styles.sidebar}>
@@ -334,20 +313,15 @@ export function App() {
           <span className={styles.providerDot} data-availability={ws.providerOption?.availability_state} aria-hidden="true" />
           <select aria-label="Answer provider" disabled={busy} value={ws.selection}
             title={selectedModel ? `${currentGroup?.name} · ${selectedModel.label}` : "Choose a model"}
-            aria-describedby={ws.providerOption?.reason || ws.qualifying ? "provider-state" : undefined}
+            aria-describedby={ws.providerOption?.reason ? "provider-state" : undefined}
             onChange={event => ws.setSelection(event.target.value)}>
-            {(!selectedModel || !normal(selectedModel)) && <option value={ws.selection} disabled>
-              {selectedModel ? `${currentGroup?.name} · ${selectedModel.label}` : "Choose a qualified model"}
-            </option>}
-            {modelProviders.map(group => {
-              const choices = group.choices.filter(normal);
-              return choices.length > 0 && <optgroup key={group.name} label={group.name}>
-                {choices.map(model => <option key={model.value} value={model.value} disabled={!model.available} title={model.reason}>
-                  {model.value === ws.selection && model.label !== group.name ? `${group.name} · ` : ""}
-                  {model.label}{model.availability_state === "rate_limited" ? " · Rate limited" : ""}
-                </option>)}
-              </optgroup>;
-            })}
+            {!selectedModel && <option value={ws.selection} disabled>Choose a model</option>}
+            {modelProviders.map(group => <optgroup key={group.name} label={group.name}>
+              {group.choices.map(model => <option key={model.value} value={model.value} disabled={!model.available} title={model.reason}>
+                {model.value === ws.selection && model.label !== group.name ? `${group.name} · ` : ""}
+                {model.label}{!model.available ? ` · ${model.availability_state.replaceAll("_", " ")}` : model.experimental ? " · Experimental" : ""}
+              </option>)}
+            </optgroup>)}
           </select><Icon name="chevron" size={14} />
         </div>}
       </header>
@@ -363,7 +337,7 @@ export function App() {
           {ws.messageOffset !== null && <button className={styles.quietButton} onClick={() => void ws.older()} disabled={busy}>Load earlier messages</button>}
           {ws.messages.map(message => <TranscriptMessage key={message.id} message={message} inspect={inspect} follow={busy || ws.failed ? undefined : submit}
             regenerate={!busy && ws.capabilities?.engine === "v2" && message.id === latestId
-              && ws.canSend && !ws.qualifying ? () => void ws.regenerate(message.id) : undefined} />)}
+              && ws.canSend ? () => void ws.regenerate(message.id) : undefined} />)}
           {ws.work === "regenerating" && <p className={styles.waiting} role="status"><span /> Regenerating the latest reply…</p>}
           {ws.failed && !ws.pending && <div className={styles.pendingTurn}>
             <div className={styles.userTurn}><p>{ws.failed.question}</p></div>
@@ -372,9 +346,17 @@ export function App() {
               <button className={styles.quietButton} disabled={busy} onClick={ws.dismissFailure}>Dismiss</button>
             </div>
           </div>}
-          {ws.pending && <div className={styles.pendingTurn}><div className={styles.userTurn}>
-            <p>{ws.pending}</p>
-          </div><p className={styles.waiting} role="status"><span /> {ws.capabilities?.engine === "v2" ? "Working on your reply…" : "Looking for supporting sources…"}</p></div>}
+          {(ws.pending || ws.progress) && <div className={styles.pendingTurn}>
+            {ws.pending && <div className={styles.userTurn}><p>{ws.pending}</p></div>}
+            <p className={styles.waiting} role="status"><span /> {ws.progress ? {
+              starting: "Starting your turn…", decide: "Understanding your question…",
+              retrieval: "Looking for supporting sources…", compose: "Writing your reply…",
+              validation: "Checking citations…", cancelling: "Cancelling your reply…",
+            }[ws.progress.phase] : "Working on your reply…"}</p>
+            {ws.progress && <button className={styles.quietButton} type="button"
+              disabled={["starting", "cancelling"].includes(ws.progress.phase)}
+              onClick={() => void ws.cancelTurn()}>Cancel reply</button>}
+          </div>}
         </div>}
       </div>
       <div className={styles.composerDock}>
@@ -392,8 +374,8 @@ export function App() {
             disabled={busy || Boolean(ws.failed) || !ws.draft.trim() || !ws.canSend}>
             Ask HERBIE <Icon name="arrow" size={18} />
           </button>
-          {(ws.qualifying || ws.providerOption?.reason) && <small id="provider-state">
-            {ws.qualifying ? "The next message will test this model." : ws.providerOption?.reason}
+          {ws.providerOption?.reason && <small id="provider-state">
+            {ws.providerOption.reason}
           </small>}
         </form>
       </div>
@@ -411,13 +393,7 @@ export function App() {
         <button className={styles.iconButton} onClick={closeSources} aria-label="Close sources"><Icon name="close" /></button></div>
       <SourceList selection={sources} />
     </aside>}
-    {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}
-      {ws.capabilities?.engine === "v2" && <button className={styles.modelsLink} onClick={() => setPanel("models")}>
-        Model settings
-      </button>}
-    </Modal>}
-    {panel === "models" && <Modal panel="models" title="Model settings" close={() => setPanel(null)}
-      busy={false} opener={opener.current}>{modelSettings}</Modal>}
+    {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}</Modal>}
     {panel === "history" && <Modal panel="history" title="H.E.R.B.I.E." menuOpen={Boolean(contextMenu)} close={() => { setPanel(null); setContextMenu(null); }} busy={false} opener={opener.current}>{history}{menu}</Modal>}
     {sources && !wide && <Modal panel="sources" title="Sources" close={closeSources} busy={false} opener={opener.current}><SourceList selection={sources} /></Modal>}
     {panel === "rename" && <Modal panel="rename" title="Rename conversation" close={() => setPanel(null)} busy={busy} opener={opener.current}>

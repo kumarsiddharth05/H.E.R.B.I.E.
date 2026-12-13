@@ -97,24 +97,16 @@ free account scope rests on the user's confirmation. V3 never uses the
 legacy provider order to retry another route. Billing-restricted and
 unverified routes stay excluded from the normal selector.
 
-The selector groups qualified routes by provider. The eight excluded
-routes in the brief remain out of the normal selector: Gemini 2.5 Flash,
-OpenRouter Gemma and Muse, NVIDIA Kimi and GLM, SambaNova, Inferbase and
-OVHcloud. The previous provider report preserves the latter three
-diagnoses. Temporary unavailability is not proof of incompatibility.
-[Prior provider dispositions](v3_interface_and_providers.md)
+The top-right selector groups all 17 registered routes by provider.
+Credential configuration, free eligibility, billing restrictions and cooldown
+govern availability. A pending application qualification does not prevent
+an ordinary conversation. A completed substantive Decide and Compose turn
+records qualification for the current credential. Switching routes keeps
+the same conversation history. Settings contains appearance controls.
 
-1. From the repository root, run `npm run dev:v3` and open the local workspace.
-2. Open **Settings → Model settings** and click **Test** beside a pending
-   model. The composer identifies the next message as a test. Unavailable
-   routes show the current configuration or quota reason.
-3. Ask a Marvel question that needs a substantive answer, rather than just a
-   greeting. The test uses the current conversation or creates one when
-   submitted from the homepage. A complete Decide and Compose turn persists
-   qualification for that credential. An incomplete response, a routing
-   failure or a social reply that skips Compose leaves the route pending.
-4. Use the provider-grouped selector for qualified routes. Experimental routes
-   stay in Model settings. Switching uses the same conversation history.
+Legacy provider dispositions are documented in the prior report.
+[Prior provider dispositions](v3_interface_and_providers.md) ·
+[Corrective pass and new live results](v3_inference_corrective_pass.md)
 
 Existing workspace credentials require no duplicate keys. A new
 installation can use the exact credential names from the environment template.

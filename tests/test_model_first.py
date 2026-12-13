@@ -1,5 +1,8 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from threading import Event
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -9,7 +12,7 @@ from evaluation.stage_venom import ArticleText
 from herbie.api import create_app
 from herbie.api_models import ApiSettings
 from herbie.api_service import ApiService
-from herbie.conversation_markdown import parse_answer, quote_options
+from herbie.conversation_markdown import parse_answer, quote_options, split_followups
 from herbie.index_corpus import point_id
 from herbie.llm import LLMError, ProviderResponse, Target, Usage
 from herbie.llm_providers import CLOUDFLARE_GPT_OSS, CloudflareProvider
@@ -159,16 +162,15 @@ def test_real_api_path_uses_plain_markdown_and_preserves_scoped_context(vertical
         search(" "),
     ],
 )
-def test_decide_recovers_in_one_plain_call_and_logs_no_payload(vertical, tmp_path, failed):
+def test_decide_fails_without_an_extra_inference_call(vertical, tmp_path, failed):
     api, model, store, _ = vertical
-    model.responses += [failed, "[general] Here is an overview, with the evidence gap made clear."]
-    result = api.post("/api/v1/chat", json={"message": "Explore an origin"}).json()
-    assert result["v2"]["coverage"] == "unverified"
-    assert len(model.calls) == 2 and model.calls[1][0].mode == "text"
-    assert not store.calls
+    model.responses += [failed]
+    response = api.post("/api/v1/chat", json={"message": "Explore an origin"})
+    assert response.status_code == 502
+    assert len(model.calls) == 1 and not store.calls
     log = (tmp_path / "chat.v2-diagnostics.jsonl").read_text()
     assert "PRIVATE" not in log and "Explore an origin" not in log
-    assert '"outcome":"retained"' in log
+    assert '"phase":"compose"' not in log
 
 
 def test_partial_generation_is_persisted_and_visible_to_next_turn(vertical):
@@ -446,7 +448,7 @@ def test_compose_keeps_prose_and_resolves_quote_marker_after_single_newline():
     assert [citation.id for citation in citations] == ["e1"]
 
 
-def test_successful_manual_trial_persists_qualification(tmp_path, vertical, monkeypatch):
+def test_ordinary_turn_persists_qualification(tmp_path, vertical, monkeypatch):
     from herbie.provider_registry import Evidence, credential_fingerprint, save_evidence
 
     api, model, _, service = vertical
@@ -478,11 +480,68 @@ def test_successful_manual_trial_persists_qualification(tmp_path, vertical, monk
         "provider": "gemini",
         "model": route,
     }
-    denied = api.post("/api/v1/chat", json=payload)
-    assert denied.status_code == 409 and not model.calls
-    response = api.post("/api/v1/chat", json={**payload, "qualify_model": True})
+    response = api.post("/api/v1/chat", json=payload)
     assert response.status_code == 200 and len(model.calls) == 2
     other = ApiService(service.settings)
     row = next(p for p in other.capabilities().providers if p.id == "gemini")
     qualified = next(m for m in row.models if m.id == route)
     assert qualified.application_qualified and qualified.available
+
+
+def test_parenthesized_citations_require_known_passages_and_explicit_basis():
+    source = passage(hit(), 1, 1)
+    assert source is not None
+    segments, citations = parse_answer(
+        "[sourced] Eddie Brock hosted Venom (e1, e99).\n\n"
+        "[general] Additional background (e1).\n\n"
+        "[sourced] An unknown sentence (e1-s99).",
+        {"e1": source},
+        None,
+        lambda *args, **kwargs: None,
+    )
+    assert [segment.refs for segment in segments] == [("e1",), (), ()]
+    assert [citation.id for citation in citations] == ["e1"]
+    assert all("e99" not in segment.text and "e1-s99" not in segment.text for segment in segments)
+
+
+def test_v2_progress_and_cancellation_prevent_compose_and_persistence(vertical):
+    api, model, _, _ = vertical
+    thread = api.post("/api/v1/conversations").json()["id"]
+    key = str(uuid4())
+    progress = f"/api/v1/chat/progress/{key}"
+    entered, released = Event(), Event()
+
+    def blocked(_):
+        entered.set()
+        assert released.wait(5)
+        return search("Venom")
+
+    model.responses.append(blocked)
+    with api, ThreadPoolExecutor() as executor:
+        future = executor.submit(
+            api.post,
+            "/api/v1/chat",
+            json={"conversation_id": thread, "message": "Explore Venom", "progress_id": key},
+        )
+        try:
+            assert entered.wait(5)
+            assert api.get(progress).json() == {"phase": "decide"}
+            assert api.delete(progress).status_code == 204
+            assert api.get(progress).json() == {"phase": "cancelling"}
+        finally:
+            released.set()
+        response = future.result(timeout=5)
+    assert response.json()["error"]["code"] == "request_cancelled"
+    assert len(model.calls) == 1
+    assert not api.get(f"/api/v1/conversations/{thread}").json()["messages"]
+    assert api.get(progress).status_code == 404
+
+
+def test_extracted_followups_leave_no_orphan_heading():
+    answer, questions = split_followups(
+        "[sourced] Brock hosted Venom. [e1]\n\n## Follow-up questions\n"
+        "[[followup]] What happened to Brock afterward?\n[[followup]] junk",
+        (),
+    )
+    assert answer == "[sourced] Brock hosted Venom. [e1]"
+    assert questions == ["What happened to Brock afterward?"]

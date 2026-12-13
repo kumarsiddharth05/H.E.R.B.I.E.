@@ -137,6 +137,8 @@ async function request<T>(path: string, method = "GET", payload?: object): Promi
   return result.json();
 }
 
+export type TurnPhase = "starting" | "decide" | "retrieval" | "compose" | "validation" | "cancelling";
+
 export const api = {
   list: (offset = 0, query = "") => request<Page & { conversations: Conversation[] }>(`/conversations?limit=24&offset=${offset}&q=${encodeURIComponent(query)}`),
   read: (id: string, offset = 0) => request<Page & { conversation: Conversation; messages: Message[] }>(`/conversations/${encodeURIComponent(id)}?limit=50&offset=${offset}`),
@@ -144,13 +146,16 @@ export const api = {
   rename: (id: string, title: string) => request<Conversation>(`/conversations/${encodeURIComponent(id)}`, "PATCH", { title }),
   remove: (id: string) => request<void>(`/conversations/${encodeURIComponent(id)}`, "DELETE"),
   capabilities: () => request<Capabilities>("/capabilities"),
-  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string, qualify = false) =>
-    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}), ...(qualify ? { qualify_model: true } : {}) }),
+  progress: (id: string) => request<{ phase: TurnPhase }>(`/chat/progress/${id}`),
+  cancelTurn: (id: string) => request<void>(`/chat/progress/${id}`, "DELETE"),
+  chat: (id: string, message: string, continuity: string | null, provider?: Provider, model?: string, regenerate?: string, progressId?: string) =>
+    request<ChatResponse>("/chat", "POST", { conversation_id: id, message, continuity, ...(provider ? { provider } : {}), ...(model ? { model } : {}), ...(regenerate ? { regenerate_message_id: regenerate } : {}), ...(progressId ? { progress_id: progressId } : {}) }),
 };
 
 export function describeError(error: unknown) {
   if (!(error instanceof ApiError)) return "Couldn’t connect to H.E.R.B.I.E. Check the local API and try again.";
-  if (error.code === "model_qualification_required") return error.message;
+  if (error.code === "request_cancelled") return "Reply cancelled. Your message is kept for retry.";
+  if (error.code === "provider_timeout") return error.message;
   switch (error.status) {
     case 409: return "This conversation changed in another request. Review the latest messages before retrying.";
     case 429: return error.retryAfter ? `The selected provider is limited. Try again in ${error.retryAfter} seconds or select another available provider. Your message is kept for retry.` : "The answer provider has reached its quota or rate limit. Your message is kept for retry.";

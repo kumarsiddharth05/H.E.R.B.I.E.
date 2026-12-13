@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, describeError, isProvider, type Capabilities, type Conversation, type Message, type Provider } from "./api";
+import { ApiError, api, describeError, isProvider, type Capabilities, type Conversation, type Message, type Provider, type TurnPhase } from "./api";
 
 type Work = "opening" | "sending" | "saving" | "history" | "regenerating";
 type FailedTurn = { question: string; previousId?: string; reconcile: boolean };
@@ -21,27 +21,61 @@ export function useWorkspace() {
   const [draft, setDraft] = useState("");
   const [failed, setFailed] = useState<FailedTurn | null>(() => loadFailure());
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [selection, setSelected] = useState(() => {
+  const [selection, setSelection] = useState(() => {
     const saved = localStorage.getItem("herbie-v2-provider") ?? "groq";
     return isProvider(saved.split("|")[0]) ? saved : "groq";
   });
-  const [trial, setTrial] = useState("");
-  const qualifying = trial === selection;
-  function setSelection(value: string, test = false) {
-    setTrial(test ? value : "");
-    setSelected(value);
-  }
   const [selectedProvider, model] = selection.split("|");
   const provider: Provider = isProvider(selectedProvider) ? selectedProvider : "groq";
   useEffect(() => {
     localStorage.setItem("herbie-v2-provider", selection);
   }, [selection]);
   const [pending, setPending] = useState("");
+  const [progress, setProgress] = useState<{ id: string; phase: TurnPhase } | null>(null);
+  const progressId = progress?.id;
+  useEffect(() => {
+    if (!progressId) return;
+    let active = true;
+    let timer: number;
+    async function poll(id: string) {
+      try {
+        const { phase } = await api.progress(id);
+        if (active) setProgress(old => old?.id === id ? { id, phase } : old);
+      } catch { /* The turn may not be registered yet or may have finished. */ }
+      if (active) timer = window.setTimeout(() => void poll(id), 900);
+    }
+    timer = window.setTimeout(() => void poll(progressId), 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [progressId]);
+
+  async function cancelTurn() {
+    if (!progressId) return;
+    try {
+      await api.cancelTurn(progressId);
+      setProgress(old => old?.id === progressId ? { id: progressId, phase: "cancelling" } : old);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) setNotice(describeError(error));
+    }
+  }
+
+  async function chatTurn(id: string, question: string, regenerate?: string) {
+    const v2 = capabilities?.engine === "v2";
+    const key = v2 ? crypto.randomUUID() : undefined;
+    if (key) setProgress({ id: key, phase: "starting" });
+    try {
+      return await api.chat(id, question, null, v2 ? provider : undefined, v2 ? model : undefined, regenerate, key);
+    } finally {
+      if (key) setProgress(null);
+    }
+  }
+
   const providerInfo = capabilities?.providers.find(option => option.id === provider);
   const activeModel = providerInfo?.models?.find(option => option.id === (model || providerInfo?.model));
   const providerOption = activeModel ?? providerInfo;
-  const canSend = providerOption?.available !== false
-    && (activeModel?.application_qualified !== false || qualifying);
+  const canSend = capabilities?.engine !== "v2" || Boolean(
+    providerOption?.available && (!model || activeModel) && (activeModel?.standalone_verified ??
+      !["sambanova", "inferbase", "ovhcloud"].includes(provider))
+  );
   const operation = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -168,18 +202,12 @@ export function useWorkspace() {
           selectConversation(created);
           setList(old => [created, ...old]);
         }
-        result = await api.chat(id, question, null, capabilities?.engine === "v2" ? provider : undefined,
-          capabilities?.engine === "v2" ? model : undefined, undefined, qualifying);
+        result = await chatTurn(id, question);
       } catch (error) {
         if (capabilities?.engine === "v2") void api.capabilities().then(setCapabilities).catch(() => {});
         saveFailure(id, { question, previousId, reconcile: !(error instanceof ApiError) || [409, 504].includes(error.status) });
         setPending("");
         throw error;
-      } finally {
-        if (qualifying) {
-          setTrial("");
-          void api.capabilities().then(setCapabilities).catch(() => {});
-        }
       }
       saveFailure(id, null);
       try {
@@ -205,11 +233,11 @@ export function useWorkspace() {
   async function regenerate(messageId: string) {
     const user = messages.at(-2);
     if (!current || user?.role !== "user" || messages.at(-1)?.id !== messageId
-      || capabilities?.engine !== "v2" || !canSend || qualifying) return;
+      || capabilities?.engine !== "v2" || !canSend) return;
     const id = current.id;
     await run("regenerating", async () => {
       try {
-        await api.chat(id, user.text, null, provider, model, messageId);
+        await chatTurn(id, user.text, messageId);
       } finally {
         await read(id).catch(() => {});
         void api.capabilities().then(setCapabilities).catch(() => {});
@@ -263,7 +291,7 @@ export function useWorkspace() {
 
   return {
     regenerate, list, listOffset, current, messages, messageOffset, work, notice, draft, pending, failed, transcriptRef,
-    setDraft, capabilities, providerOption, selection, setSelection, qualifying, canSend, start, open, send, rename, remove, older,
+    setDraft, capabilities, providerOption, selection, setSelection, progress, cancelTurn, canSend, start, open, send, rename, remove, older,
     dismissFailure: () => { saveFailure(current?.id, null); setNotice(""); },
     retry: () => send(undefined, true),
     moreHistory: () => listOffset !== null && run("history", () => refreshList(listOffset)),
