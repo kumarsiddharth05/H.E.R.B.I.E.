@@ -49,6 +49,8 @@ class Segment(BaseModel):
 
 
 class EditorialImage(BaseModel):
+    rights_status: Literal["licensed", "unknown"] = "licensed"
+    provider: str | None = None
     asset_id: str | None = None
     entity: str | None = None
     continuity: str | None = None

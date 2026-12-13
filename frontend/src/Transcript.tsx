@@ -66,6 +66,12 @@ function Illustration({ artwork }: { artwork: EditorialImage }) {
   const image = safeUrl(artwork.url);
   const source = safeUrl(artwork.source_url);
   const license = safeUrl(artwork.license_url);
+  if (artwork.rights_status === "unknown") {
+    return source?.startsWith("https://") ? <figure className={styles.editorialFigure}>
+      <figcaption><a href={source} target="_blank" rel="noreferrer">Open visual reference</a>
+        <br />{artwork.caption}<br />{artwork.attribution}</figcaption>
+    </figure> : null;
+  }
   if (failed || !image || !/^https:\/\/(upload|thumb)\.wikimedia\.org\/wikipedia\/commons\//.test(image)
     || !source?.startsWith("https://commons.wikimedia.org/wiki/File:")) return null;
   return <figure className={styles.editorialFigure}>

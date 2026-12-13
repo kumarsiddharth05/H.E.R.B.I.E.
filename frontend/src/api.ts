@@ -10,6 +10,7 @@ export interface Continuity {
 }
 
 export interface EditorialImage {
+  rights_status?: "licensed" | "unknown";
   width?: number | null;
   height?: number | null;
   entity?: string | null;

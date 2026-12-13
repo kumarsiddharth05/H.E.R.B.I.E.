@@ -28,6 +28,7 @@ class ApiSettings(BaseModel):
     readiness_timeout: float = Field(5, gt=0, le=30)
     max_in_flight: int = Field(4, ge=1, le=16)
     editorial_images: bool = False
+    image_provider: Literal["serpkite", "serper", "serpapi", "wikimedia"] = "serpkite"
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -74,6 +75,7 @@ class ApiSettings(BaseModel):
             "readiness_timeout": ("HERBIE_API_READINESS_TIMEOUT", "5"),
             "max_in_flight": ("HERBIE_API_MAX_IN_FLIGHT", "4"),
             "editorial_images": ("HERBIE_EDITORIAL_IMAGES", "true"),
+            "image_provider": ("HERBIE_IMAGE_PROVIDER", "serpkite"),
         }
         return cls.model_validate(
             {

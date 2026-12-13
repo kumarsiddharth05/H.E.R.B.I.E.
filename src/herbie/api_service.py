@@ -497,17 +497,25 @@ class ApiService:
                 credential_fingerprint=credential_fingerprint(env, provider),
                 free_confirmed=True,
             )
-            images = {}
-            if self.settings.editorial_images and deadline.remaining() > 4:
-                images = plan_images(
+
+            def media_plan(answer=""):
+                detected = continuity(request.message, None)
+                return plan_images(
                     request.message,
                     resolve(request.message, names),
-                    scope
-                    or continuity(request.message, None).media
-                    or continuity(request.message, None).universes,
+                    scope or detected.media or detected.universes,
                     messages,
                     env.get("HERBIE_WIKIMEDIA_CONTACT", ""),
+                    names=names,
+                    env=env,
+                    provider=self.settings.image_provider,
+                    database=self.settings.conversation_db,
+                    event=event,
+                    answer=answer,
                 )
+
+            use_images = self.settings.editorial_images and deadline.remaining() > 4
+            images = media_plan() if use_images else {}
             try:
                 answer, response = converse(
                     request.message,
@@ -578,8 +586,12 @@ class ApiService:
                     "generation_failed",
                     f"The provider did not return a valid turn. Reference {trace}.",
                 ) from None
-        if response.v2 and not response.abstained and len(answer) >= 160:
-            response.v2.illustrations = select_images(images, answer, deadline.remaining())
+        if use_images and response.v2 and not response.abstained:
+            if not images and deadline.remaining() > 2:
+                images = media_plan(answer)
+            response.v2.illustrations = select_images(
+                images, answer, deadline.remaining(), request.message
+            )
         deadline.remaining()
         result = ChatResponse(answer=answer, **response.model_dump())
         if snapshot is not None:
