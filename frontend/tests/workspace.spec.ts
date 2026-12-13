@@ -68,7 +68,7 @@ async function stubApi(page: Page, v2 = false) {
       await route.fulfill({ json: {
         engine: "v2",
         providers: [
-          { id: "groq", available: true, qualification: "primary", cooldown_seconds: 0 },
+          { id: "groq", model: "GPT-OSS 120B", available: true, qualification: "primary", cooldown_seconds: 0 },
           { id: "cloudflare", available: true, qualification: "manual_preview", cooldown_seconds: 0 },
           { id: "sambanova", available: true, qualification: "qualified", cooldown_seconds: 0 },
           { id: "inferbase", available: false, qualification: "blocked", cooldown_seconds: 0, reason: "Free route unverified." },

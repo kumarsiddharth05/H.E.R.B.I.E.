@@ -158,7 +158,7 @@ export function App() {
     const transcript = ws.transcriptRef.current;
     if (transcript && followScroll.current && (latestId || ws.pending)) {
       const answer = transcript.querySelector("article:last-child");
-      if (submitted.current && !ws.pending && answer) {
+      if (!ws.pending && answer && (submitted.current || answer.clientHeight > transcript.clientHeight * .8)) {
         const top = answer.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
         transcript.scrollTop += top - 22;
       } else {

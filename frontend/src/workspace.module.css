@@ -520,3 +520,16 @@
 .inlineSource { background: transparent; padding: 0 2px; }
 .suggestion:hover, .followups button:hover { color: var(--ink); background: var(--hover); }
 .providerDot { background: #777; }
+
+.answer .editorialFigure { margin-top: 0; white-space: normal; }
+.comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 16px; margin: 12px 0 24px; }
+.comparison:empty { display: none; }
+.comparison .editorialFigure { width: 100%; margin: 0; float: none; }
+.comparison img { aspect-ratio: 4 / 3; max-height: 255px; object-fit: cover; object-position: 50% 24%; }
+.editorialFigure figcaption { font-size: 12px; line-height: 1.5; }
+@media (max-width: 650px) {
+  .answer .editorialFigure { margin-inline: auto; }
+  .answer .editorialFigure img { max-height: 38vh; object-fit: contain; }
+  .answer .comparison img { aspect-ratio: 4 / 5; object-fit: cover; }
+  .comparison { gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -586,3 +586,55 @@ def test_extended_history_keeps_relevant_earlier_user_context_within_budget():
     assert context[0]["text"] == texts[0]
     assert len(context) == 5
     assert len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode()) <= 3800
+
+
+def test_grouped_references_only_resolve_supplied_ids():
+    source = passage(hit(), 1, 1)
+    segments, citations = parse_answer(
+        "[sourced] Brock hosted Venom [e1, e2, e99].",
+        {"e1": source, "e2": source},
+        None,
+        lambda *args, **kwargs: None,
+    )
+    assert segments[0].text == "Brock hosted Venom."
+    assert [citation.id for citation in citations] == ["e1", "e2"]
+
+
+def test_unrelated_results_are_omitted_from_comparison(vertical):
+    api, model, _, _ = vertical
+    model.responses.append("[general] Their motivations differ.")
+    response = api.post("/api/v1/chat", json={"message": "Compare Doctor Doom and Magneto"})
+    assert response.status_code == 200
+    assert len(model.calls) == 1
+    assert model.calls[0][1]["excerpts"] == []
+
+
+def test_visual_turn_persists_selected_subjects_and_avoids_repeating_images(vertical, monkeypatch):
+    from herbie.assistant_response import EditorialImage
+
+    api, model, _, service = vertical
+    service.settings.editorial_images = True
+
+    def photo(title, contact):
+        return EditorialImage(
+            entity=title,
+            caption=title,
+            url="https://upload.wikimedia.org/wikipedia/commons/example.jpg",
+            source_url="https://commons.wikimedia.org/wiki/File:Example.jpg",
+            license="CC BY 4.0",
+            license_url="https://creativecommons.org/licenses/by/4.0/",
+            attribution="Fixture",
+        )
+
+    monkeypatch.setattr("herbie.editorial_images.article_image", photo)
+    thread = api.post("/api/v1/conversations").json()["id"]
+    payload = {"message": "Compare Chris Hemsworth and Tom Holland", "conversation_id": thread}
+    model.responses.extend(
+        ["[general] Chris Hemsworth and Tom Holland " + "in Marvel films. " * 10] * 2
+    )
+    first = api.post("/api/v1/chat", json=payload).json()
+    assert len(first["v2"]["illustrations"]) == 2
+    saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
+    assert saved["response"]["v2"]["illustrations"] == first["v2"]["illustrations"]
+    assert not api.post("/api/v1/chat", json=payload).json()["v2"]["illustrations"]
+    assert len(model.calls) == 2

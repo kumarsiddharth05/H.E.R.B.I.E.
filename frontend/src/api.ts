@@ -10,6 +10,9 @@ export interface Continuity {
 }
 
 export interface EditorialImage {
+  width?: number | null;
+  height?: number | null;
+  entity?: string | null;
   url: string;
   source_url: string;
   caption: string;
@@ -86,6 +89,7 @@ export interface AssistantResponse {
     clarification_choices?: string[];
     incomplete?: boolean;
     illustration?: EditorialImage | null;
+    illustrations?: EditorialImage[];
   } | null;
 }
 

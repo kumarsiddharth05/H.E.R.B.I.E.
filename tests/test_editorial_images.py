@@ -30,10 +30,10 @@ def test_commons_lookup_requires_a_supported_license_and_verified_hosts(monkeypa
         lambda **kwargs: client_type(transport=httpx.MockTransport(respond), **kwargs),
     )
     editorial_images._lookup.cache_clear()
-    result = editorial_images.article_image("Exact source", "Test")
+    result = editorial_images.article_image("Example", "Test")
     assert result and result.attribution == "Example creator"
-    assert editorial_images.article_image("Exact source", "Test") == result
+    assert editorial_images.article_image("Example", "Test") == result
     assert len(calls) == 2
     image["thumburl"] = "https://untrusted.test/Example.png"
-    assert editorial_images.article_image("Second source", "Test") is None
+    assert editorial_images.article_image("Example (second)", "Test") is None
     editorial_images._lookup.cache_clear()

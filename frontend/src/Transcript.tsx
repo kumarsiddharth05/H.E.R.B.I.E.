@@ -66,11 +66,11 @@ function Illustration({ artwork }: { artwork: EditorialImage }) {
   const image = safeUrl(artwork.url);
   const source = safeUrl(artwork.source_url);
   const license = safeUrl(artwork.license_url);
-  if (failed || !image?.startsWith("https://upload.wikimedia.org/wikipedia/commons/")
+  if (failed || !image || !/^https:\/\/(upload|thumb)\.wikimedia\.org\/wikipedia\/commons\//.test(image)
     || !source?.startsWith("https://commons.wikimedia.org/wiki/File:")) return null;
   return <figure className={styles.editorialFigure}>
     <a href={source} target="_blank" rel="noreferrer" aria-label={`Open illustration source for ${artwork.caption}`}>
-      <img src={image} alt={artwork.caption} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      <img src={image} width={artwork.width ?? undefined} height={artwork.height ?? undefined} alt={artwork.caption} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       <span><Icon name="external" size={15} /></span>
     </a>
     <figcaption>{artwork.caption}<br />{artwork.attribution}
@@ -87,13 +87,19 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
   const v2 = response?.v2;
   const citations = response?.citations ?? [];
   const segments = v2?.segments ?? [];
+  const images = v2?.illustrations?.length ? v2.illustrations : v2?.illustration ? [v2.illustration] : [];
+  const headline = segments.length > 1 && /^#{1,2}\s/.test(segments[0].text);
+  const mediaIndex = Math.min(segments.length - 1, Number(headline) + Number(images.length > 1));
   const openSources = (sourceId?: string) => {
     if (response) inspect({ messageId: message.id, response, sourceId });
   };
   return <article className={styles.assistantTurn} aria-label="H.E.R.B.I.E. response">
     <div className={styles.byline}><RobotMark /><strong>HERBIE</strong></div>
-    {v2?.illustration && <Illustration key={v2.illustration.url} artwork={v2.illustration} />}
     {response?.v2 ? segments.map((segment, index) => <div className={styles.answer} key={index}>
+      {index === mediaIndex && images.length === 1 && <Illustration key={images[0].url} artwork={images[0]} />}
+      {index === mediaIndex && images.length > 1 && <div className={styles.comparison}>
+        {images.map(image => <Illustration key={image.url} artwork={image} />)}
+      </div>}
       <Markdown text={answerText(segment)} references={segment.refs.map(ref => {
         const number = citations.findIndex(citation => citation.id === ref) + 1;
         return number > 0 && <button key={ref} className={styles.inlineSource} onClick={() => openSources(ref)}

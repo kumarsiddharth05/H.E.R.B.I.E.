@@ -27,7 +27,7 @@ from herbie.api_models import (
 from herbie.assistant_response import AssistantResponse
 from herbie.chat import ask_turn
 from herbie.conversation import ConversationError, ConversationStore
-from herbie.editorial_images import article_image
+from herbie.editorial_images import plan_images, select_images
 from herbie.llm import Target
 from herbie.llm_config import configured_targets, environment
 from herbie.llm_providers import OVH_FREE_OLALA, InferbaseProvider, OvhFreeProvider
@@ -42,7 +42,7 @@ from herbie.provider_registry import (
     save_evidence,
     v2_environment,
 )
-from herbie.query_resolution import registry, resolve
+from herbie.query_resolution import continuity, registry, resolve
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
 from herbie.upstash_index import UpstashIndex, connect
@@ -479,6 +479,17 @@ class ApiService:
                 credential_fingerprint=credential_fingerprint(env, provider),
                 free_confirmed=True,
             )
+            images = {}
+            if self.settings.editorial_images and deadline.remaining() > 4:
+                images = plan_images(
+                    request.message,
+                    resolve(request.message, names),
+                    scope
+                    or continuity(request.message, None).media
+                    or continuity(request.message, None).universes,
+                    messages,
+                    env.get("HERBIE_WIKIMEDIA_CONTACT", ""),
+                )
             try:
                 answer, response = converse(
                     request.message,
@@ -547,30 +558,8 @@ class ApiService:
                     "generation_failed",
                     f"The provider did not return a valid turn. Reference {trace}.",
                 ) from None
-        if (
-            response.v2
-            and response.v2.depth == "deep"
-            and not messages
-            and not response.abstained
-            and self.settings.editorial_images
-            and deadline.remaining() > 4
-        ):
-            subjects = {
-                mention.candidates[0].title
-                for mention in resolve(request.message, names)
-                if mention.status == "resolved" and len(mention.candidates) == 1
-            }
-            if len(subjects) == 1:
-                title = subjects.pop()
-                same_topic = any(citation.title == title for citation in response.citations)
-                if (
-                    response.continuity
-                    and not response.continuity.universes
-                    and (same_topic or not response.continuity.media)
-                ):
-                    response.v2.illustration = article_image(
-                        title, env.get("HERBIE_WIKIMEDIA_CONTACT", "")
-                    )
+        if response.v2 and not response.abstained and len(answer) >= 160:
+            response.v2.illustrations = select_images(images, answer, deadline.remaining())
         deadline.remaining()
         result = ChatResponse(answer=answer, **response.model_dump())
         if snapshot is not None:

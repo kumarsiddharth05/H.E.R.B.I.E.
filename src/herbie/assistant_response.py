@@ -49,6 +49,12 @@ class Segment(BaseModel):
 
 
 class EditorialImage(BaseModel):
+    asset_id: str | None = None
+    entity: str | None = None
+    continuity: str | None = None
+    width: int | None = None
+    height: int | None = None
+    media_type: str | None = None
     url: str
     source_url: str
     caption: str
@@ -75,6 +81,7 @@ class V2Details(BaseModel):
     incomplete: bool = False
     depth: Literal["brief", "standard", "deep"] = "brief"
     illustration: EditorialImage | None = None
+    illustrations: list[EditorialImage] = Field(default_factory=list)
 
 
 ChatStatus = Literal[
