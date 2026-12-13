@@ -1,5 +1,6 @@
 """Persist isolated, ordered conversations separately from the knowledge corpus."""
-
+import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -18,6 +19,99 @@ TITLE_LIMIT = 80
 def question_title(question: str) -> str:
     title = " ".join(question.split())
     return title if len(title) <= TITLE_LIMIT else title[: TITLE_LIMIT - 1].rstrip() + "…"
+
+def conversation_title(
+    question: str,
+    response_json: str | None = None,
+) -> str:
+    text = " ".join(question.split())
+    framework = {}
+
+    if response_json:
+        try:
+            payload = json.loads(response_json)
+
+            if isinstance(payload, dict):
+                framework = payload.get("framework") or {}
+
+            if not isinstance(framework, dict):
+                framework = {}
+
+        except (ValueError, TypeError):
+            framework = {}
+
+    headline = framework.get("headline")
+
+    subjects = [
+        item["name"].split(" (", 1)[0].strip()
+        for item in framework.get("subjects", [])
+        if isinstance(item, dict)
+        and item.get("role") == "primary"
+        and isinstance(item.get("name"), str)
+    ]
+
+    subjects = list(dict.fromkeys(subjects))
+
+    if isinstance(headline, str) and headline.strip():
+        title = headline.strip()
+
+        if len(subjects) == 1 and title.casefold() == subjects[0].casefold():
+            title = f"{subjects[0]} Overview"
+
+        return question_title(title)
+
+    if len(subjects) >= 2:
+        if re.search(
+            r"\b(compare|versus|vs|difference|stronger)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return question_title(" vs ".join(subjects[:3]))
+
+    if len(subjects) == 1:
+        subject = subjects[0]
+
+        facets = [
+            (r"\b(philosophy|ideology|worldview)\b", "Philosophy"),
+            (r"\b(origin|origins|backstory)\b", "Origins"),
+            (r"\b(powers|abilities|strength)\b", "Powers and Abilities"),
+            (r"\b(evolution|history|timeline)\b", "History"),
+            (r"\b(creator|created|creation)\b", "Creation"),
+            (r"\b(relationship|lineage|offspring)\b", "Relationships"),
+        ]
+
+        for pattern, label in facets:
+            if re.search(pattern, text, re.IGNORECASE):
+                return question_title(f"{subject}: {label}")
+
+        if re.match(
+            r"^(tell me about|who is|explain|explore)",
+            text,
+            re.IGNORECASE,
+        ):
+            return question_title(f"{subject} Overview")
+
+    if re.fullmatch(
+        r"(hi|hello|hey|good morning|good evening)[!. ]*",
+        text,
+        re.IGNORECASE,
+    ):
+        return "Getting Started"
+
+    title = re.sub(
+        r"^(please\s+)?"
+        r"(tell me about|explain to me|explain|"
+        r"i want to know about|"
+        r"take me into the rabbit hole of)\s+",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip(" ?.!")
+
+    if title:
+        title = title[0].upper() + title[1:]
+
+    return question_title(title or "New Conversation")
 
 
 class ConversationError(ValueError):
@@ -140,8 +234,12 @@ class ConversationStore:
         db.execute("ALTER TABLE messages ADD COLUMN response_json TEXT")
         for row in db.execute("SELECT conversation_id, text FROM messages WHERE position = 1"):
             db.execute(
-                "UPDATE conversations SET title = ? WHERE id = ?",
-                (question_title(row["text"]) or None, row["conversation_id"]),
+                "UPDATE conversations SET revision = revision + 1, title = coalesce(title, ?) "
+                "WHERE id = ?",
+                (
+                    conversation_title(question, response_json) or None,
+                    current.id,
+                ),
             )
         db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -280,7 +378,10 @@ class ConversationStore:
             db.execute(
                 "UPDATE conversations SET revision = revision + 1, title = coalesce(title, ?) "
                 "WHERE id = ?",
-                (question_title(question) or None, current.id),
+                (
+                    conversation_title(question, response_json) or None,
+                    current.id,
+                ),
             )
             if check_active is not None:
                 check_active()

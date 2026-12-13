@@ -6,7 +6,7 @@ import { Wordmark } from "./Brand";
 import { SourceList, TranscriptMessage, type SourceSelection } from "./Transcript";
 import { conversationTitle, useWorkspace } from "./useWorkspace";
 import styles from "./workspace.module.css";
-
+import { ModelSelector } from "./ModelSelector";
 type Theme = "system" | "light" | "dark";
 type Panel = "history" | "sources" | "rename" | "delete" | "settings";
 
@@ -42,7 +42,10 @@ function Modal({ panel, title, children, close, busy, opener, menuOpen }: {
       <Dialog.Content className={`${styles.dialog} ${styles[panel + "Dialog"] ?? ""}`}
         onEscapeKeyDown={event => { if (menuOpen) event.preventDefault(); }}
         aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); opener?.focus(); }}>
-        <div className={styles.panelHeader}><Dialog.Title>{title}</Dialog.Title>
+        <div className={styles.panelHeader}>
+            <Dialog.Title>
+                {panel === "history" ? <Wordmark /> : title}
+            </Dialog.Title>
           <Dialog.Close asChild><button className={styles.iconButton} disabled={busy} aria-label="Close"><Icon name="close" /></button></Dialog.Close>
         </div>
         {children}
@@ -293,8 +296,6 @@ export function App() {
       })),
     }] : [];
   }) ?? [];
-  const currentGroup = modelProviders.find(group => group.choices.some(model => model.value === ws.selection));
-  const selectedModel = currentGroup?.choices.find(model => model.value === ws.selection);
 
   return <main className={`${styles.appShell} ${collapsed ? styles.collapsed : ""}`}>
     <aside className={styles.sidebar}>
@@ -309,21 +310,14 @@ export function App() {
       <header className={styles.toolbar}>
         <button className={`${styles.iconButton} ${styles.mobileOnly}`} onClick={() => showPanel("history")} aria-label="Open conversation history"><Icon name="menu" /></button>
         <div className={styles.toolbarTitle}><h1>{empty ? "Marvel Intelligence" : currentTitle}</h1></div>
-        {ws.capabilities?.engine === "v2" && <div className={styles.selectShell}>
-          <span className={styles.providerDot} data-availability={ws.providerOption?.availability_state} aria-hidden="true" />
-          <select aria-label="Answer provider" disabled={busy} value={ws.selection}
-            title={selectedModel ? `${currentGroup?.name} · ${selectedModel.label}` : "Choose a model"}
-            aria-describedby={ws.providerOption?.reason ? "provider-state" : undefined}
-            onChange={event => ws.setSelection(event.target.value)}>
-            {!selectedModel && <option value={ws.selection} disabled>Choose a model</option>}
-            {modelProviders.map(group => <optgroup key={group.name} label={group.name}>
-              {group.choices.map(model => <option key={model.value} value={model.value} disabled={!model.available} title={model.reason}>
-                {model.label !== group.name ? `${group.name} · ` : ""}
-                {model.label}{!model.available ? ` · ${model.availability_state.replaceAll("_", " ")}` : model.experimental ? " · Experimental" : ""}
-              </option>)}
-            </optgroup>)}
-          </select><Icon name="chevron" size={14} />
-        </div>}
+        {ws.capabilities?.engine === "v2" && (
+  <ModelSelector
+    groups={modelProviders}
+    value={ws.selection}
+    disabled={busy}
+    onChange={ws.setSelection}
+  />
+)}
       </header>
       <div className={`${styles.transcript} ${empty ? styles.emptyTranscript : ""}`} ref={ws.transcriptRef} onScroll={event => {
         const region = event.currentTarget;
@@ -398,7 +392,7 @@ export function App() {
       <SourceList selection={sources} />
     </aside>}
     {panel === "settings" && <Modal panel="settings" title="Settings" close={() => setPanel(null)} busy={false} opener={opener.current}>{appearance}</Modal>}
-    {panel === "history" && <Modal panel="history" title="H.E.R.B.I.E." menuOpen={Boolean(contextMenu)} close={() => { setPanel(null); setContextMenu(null); }} busy={false} opener={opener.current}>{history}{menu}</Modal>}
+    {panel === "history" && <Modal panel="history" title="HERBIE" menuOpen={Boolean(contextMenu)} close={() => { setPanel(null); setContextMenu(null); }} busy={false} opener={opener.current}>{history}{menu}</Modal>}
     {sources && !wide && <Modal panel="sources" title="Sources" close={closeSources} busy={false} opener={opener.current}><SourceList selection={sources} /></Modal>}
     {panel === "rename" && <Modal panel="rename" title="Rename conversation" close={() => setPanel(null)} busy={busy} opener={opener.current}>
       <form className={styles.modalForm} onSubmit={async event => { event.preventDefault(); if (managed && await ws.rename(managed.id, renameTitle.trim())) setPanel(null); }}>

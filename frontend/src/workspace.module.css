@@ -825,3 +825,325 @@
 .factSource:hover {
   color: var(--subject-accent, #bd414b);
 }
+
+/* Workspace navigation polish */
+
+.history,
+.transcript,
+.emptyWorkspace,
+.sourceList {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.history::-webkit-scrollbar,
+.transcript::-webkit-scrollbar,
+.emptyWorkspace::-webkit-scrollbar,
+.sourceList::-webkit-scrollbar {
+  display: none;
+}
+
+.historyRow {
+  border-radius: 10px;
+  margin-block: 2px;
+  align-items: stretch;
+  transition: background-color 120ms ease;
+}
+
+.historyRow:hover,
+.historyRow:focus-within {
+  background: var(--hover);
+}
+
+.historyRow:has([aria-current]) {
+  background: var(--selected);
+}
+
+.historyRow > button,
+.historyRow > button:hover,
+.historyRow > button[aria-current] {
+  background: transparent;
+  border-radius: 10px;
+}
+
+.historyRow > .historyOptions {
+  opacity: 0;
+  transition: opacity 120ms ease;
+  color: var(--muted);
+}
+
+.historyRow:hover > .historyOptions,
+.historyRow:focus-within > .historyOptions,
+.historyRow:has([aria-current]) > .historyOptions {
+  opacity: 1;
+}
+
+.historyRow > .historyOptions:hover {
+  color: var(--ink);
+}
+
+.historyRow > button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .historyRow > .historyOptions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .historyRow,
+  .historyRow > .historyOptions {
+    transition: none;
+  }
+}
+
+/* Custom HERBIE model selector */
+
+.modelSelector {
+  position: relative;
+  flex: 0 1 300px;
+  min-width: 0;
+  margin-inline-start: auto;
+  z-index: 4;
+}
+
+.modelTrigger {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.modelTrigger:hover,
+.modelTrigger[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.modelTrigger:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.modelTriggerLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modelStatusDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.modelStatusDot[data-state="ready"] {
+  background: #34c98b;
+}
+
+.modelStatusDot:is(
+  [data-state="rate_limited"],
+  [data-state="temporarily_unavailable"]
+) {
+  background: #e5b454;
+}
+
+.modelChevron {
+  display: inline-flex;
+  color: var(--muted);
+  transition: transform 150ms ease;
+}
+
+.modelChevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.modelDropdown {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  width: min(320px, calc(100vw - 24px));
+  padding: 6px;
+  background: var(--overlay-surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+  animation: modelReveal 130ms ease-out;
+  z-index: 20;
+}
+
+@keyframes modelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modelSearch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.modelSearch input {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 0;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 13px;
+}
+
+.modelSearch input::placeholder {
+  color: var(--muted);
+}
+
+.modelSearch:focus-within {
+  border-bottom-color: var(--muted);
+}
+
+.modelList {
+  max-height: min(430px, 58dvh);
+  overflow-y: auto;
+  padding-block: 5px;
+  scrollbar-width: none;
+}
+
+.modelList::-webkit-scrollbar {
+  display: none;
+}
+
+.modelGroup {
+  padding: 5px 0;
+}
+
+.modelGroup + .modelGroup {
+  border-top: 1px solid var(--line);
+}
+
+.modelGroupLabel {
+  padding: 7px 11px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .025em;
+}
+
+.modelChoice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 9px 11px;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-radius: 7px;
+  text-align: start;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.modelChoice:hover,
+.modelChoice:focus-visible {
+  background: var(--hover);
+}
+
+.modelChoice[data-selected="true"] {
+  background: var(--selected);
+}
+
+.modelChoice[data-selected="true"] > svg {
+  color: #34c98b;
+  flex: none;
+}
+
+.modelChoice:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.modelChoiceText {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.modelChoiceText small {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.modelEmpty {
+  padding: 18px 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Mobile drawer branding */
+
+.historyDialog .panelHeader .wordmarkArt {
+  width: 88px;
+  height: auto;
+}
+
+.toolbar {
+  position: relative;
+  overflow: visible;
+  z-index: 3;
+}
+
+.emptyWorkspace .toolbar {
+  position: sticky;
+  z-index: 3;
+}
+
+@media (max-width: 900px) {
+  .modelSelector {
+    flex: 0 1 min(48%, 260px);
+  }
+
+  .modelTrigger {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modelDropdown {
+    animation: none;
+  }
+
+  .modelChevron {
+    transition: none;
+  }
+}
