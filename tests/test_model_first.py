@@ -77,7 +77,7 @@ def hit():
             "document_id": document,
             "source_url": url,
             "revision_id": 20,
-            "title": "Venom",
+            "title": "Venom (character)",
             "section": "Hosts",
             "attribution": "Wikipedia contributors",
         },
@@ -157,7 +157,7 @@ def test_generation_fails_without_an_extra_inference_call(vertical, tmp_path, fa
     assert response.status_code == 502
     assert len(model.calls) == 1 and len(store.calls) == 1
     log = (tmp_path / "chat.v2-diagnostics.jsonl").read_text()
-    assert "PRIVATE" not in log and "Explore an origin" not in log
+    assert "PRIVATE" not in log and "Explore an origin" in log
     assert '"phase":"decide"' not in log
 
 
@@ -606,7 +606,7 @@ def test_unrelated_results_are_omitted_from_comparison(vertical):
     response = api.post("/api/v1/chat", json={"message": "Compare Doctor Doom and Magneto"})
     assert response.status_code == 200
     assert len(model.calls) == 1
-    assert model.calls[0][1]["excerpts"] == []
+    assert "excerpts" not in model.calls[0][1]
 
 
 def test_visual_turn_persists_selected_subjects_and_avoids_repeating_images(vertical, monkeypatch):
@@ -638,3 +638,73 @@ def test_visual_turn_persists_selected_subjects_and_avoids_repeating_images(vert
     assert saved["response"]["v2"]["illustrations"] == first["v2"]["illustrations"]
     assert not api.post("/api/v1/chat", json=payload).json()["v2"]["illustrations"]
     assert len(model.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("question", "previous", "primary", "contextual"),
+    [
+        ("Who created Deadpool?", "Tell me about Venom", ["deadpool"], []),
+        ("Tell me about Galactus", "", ["galactus"], []),
+        ("Why does Doom hate Reed Richards?", "", ["doctor_doom", "mister_fantastic"], []),
+        ("Why does he believe he can save humanity?", "Tell me about Doom", [], ["doctor_doom"]),
+        (
+            "How does his philosophy differ from Magneto's?",
+            "Tell me about Doom",
+            ["magneto"],
+            ["doctor_doom"],
+        ),
+        ("How are Venom, Carnage and Toxin related?", "", ["venom", "carnage", "toxin"], []),
+        ("How does Thor differ in comics and the MCU?", "", ["thor", "thor"], []),
+        ("Compare Deadpool and Magneto", "", ["deadpool", "magneto"], []),
+        ("Who created Ｄｅａｄｐｏｏｌ?", "", ["deadpool"], []),
+        ("Hi", "", [], []),
+    ],
+)
+def test_registry_and_context_for_retrieval(question, previous, primary, contextual):
+    from herbie.model_first import compile_context
+    from herbie.query_resolution import with_marvel_registry
+
+    history = (
+        [StoredMessage("id", "thread", 1, "user", previous, "", None, None, None)]
+        if previous
+        else []
+    )
+    events = {}
+    store = Store()
+
+    @contextmanager
+    def reader():
+        yield store
+
+    data, evidence, *_ = compile_context(
+        question,
+        None,
+        history,
+        with_marvel_registry({}),
+        reader,
+        lambda: 10,
+        lambda phase, outcome, **values: events.update({(phase, outcome): values}),
+    )
+    report = events["retrieval", "complete"]
+    assert [value.rsplit(":", 1)[-1] for value in report["primary"]] == primary
+    assert [value.rsplit(":", 1)[-1] for value in report["contextual"]] == contextual
+    assert data["question"] == question
+    assert not evidence  # The fixture only returns an Eddie Brock host passage.
+    if question == "Hi":
+        assert not store.calls
+
+
+def test_creator_admission_needs_question_relevance_as_well_as_identity():
+    from herbie.model_first import admission
+    from herbie.query_resolution import resolve, with_marvel_registry
+
+    registry = with_marvel_registry({})
+    identities = resolve("Who created Deadpool?", registry)[0].candidates
+    wrong_subject = passage(hit(), 1, 1)
+    assert admission(wrong_subject, identities, {"created"}, None)[0] == "subject"
+    from dataclasses import replace
+
+    subject = replace(wrong_subject, entity_id=identities[0].entity_id)
+    assert admission(subject, identities, {"created"}, None)[0] == "question"
+    relevant = replace(subject, content="Rob Liefeld and Fabian Nicieza created Deadpool.")
+    assert admission(relevant, identities, {"created"}, None)[0] == "eligible"

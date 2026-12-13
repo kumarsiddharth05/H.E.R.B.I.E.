@@ -42,7 +42,7 @@ from herbie.provider_registry import (
     save_evidence,
     v2_environment,
 )
-from herbie.query_resolution import continuity, registry, resolve
+from herbie.query_resolution import continuity, registry, resolve, with_marvel_registry
 from herbie.rag import RagResult, RagSettings
 from herbie.retrieval import prepare
 from herbie.upstash_index import UpstashIndex, connect
@@ -400,6 +400,8 @@ class ApiService:
             owner, names = registry(self.settings.knowledge_db)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
             owner, names = None, {}
+
+        names = with_marvel_registry(names)
 
         @contextmanager
         def reader():

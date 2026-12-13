@@ -1,0 +1,777 @@
+[
+  {
+    "entity_id": "marvel:comics:deadpool",
+    "name": "Deadpool",
+    "aliases": [
+      "Wade Wilson"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q1631090",
+    "wikipedia_title": "Deadpool",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q14831768",
+          "Q1569167",
+          "Q15711870",
+          "Q15773347",
+          "Q1975749"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q1631090",
+          "revision": 2575572894
+        }
+      },
+      "creators": {
+        "value": [
+          "Rob Liefeld",
+          "Fabian Nicieza"
+        ],
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1384475113",
+          "section": "Lead",
+          "revision": 1384475113
+        }
+      },
+      "first_appearance": {
+        "value": "The New Mutants #98",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1384475113",
+          "section": "Lead",
+          "revision": 1384475113
+        }
+      },
+      "identity": {
+        "value": "Wade Wilson",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1384475113",
+          "section": "Lead",
+          "revision": 1384475113
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q1631090",
+        "revision": 2575572894
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:doctor_doom",
+    "name": "Doctor Doom",
+    "aliases": [
+      "Victor von Doom",
+      "Doom",
+      "Dr. Doom"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q430178",
+    "wikipedia_title": "Doctor Doom",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15632617",
+          "Q1569167",
+          "Q15711870",
+          "Q15773347",
+          "Q17624054"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q430178",
+          "revision": 2578298040
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q430178",
+        "revision": 2578298040
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:mister_fantastic",
+    "name": "Mister Fantastic",
+    "aliases": [
+      "Reed Richards",
+      "Mr. Fantastic"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q865017",
+    "wikipedia_title": "Mister Fantastic",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q14831768",
+          "Q15711870",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q865017",
+          "revision": 2576586640
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q865017",
+        "revision": 2576586640
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:magneto",
+    "name": "Magneto",
+    "aliases": [
+      "Erik Lehnsherr",
+      "Max Eisenhardt",
+      "Erik Lensherr"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q840291",
+    "wikipedia_title": "Magneto (Marvel Comics)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1094617",
+          "Q1114461",
+          "Q15711870",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q840291",
+          "revision": 2575590936
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q840291",
+        "revision": 2575590936
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:galactus",
+    "name": "Galactus",
+    "aliases": [
+      "Galan"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q1429836",
+    "wikipedia_title": "Galactus",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q16251459",
+          "Q89050960"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q1429836",
+          "revision": 2575757152
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q1429836",
+        "revision": 2575757152
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:venom",
+    "name": "Venom",
+    "aliases": [
+      "Venom symbiote"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q1621261",
+    "wikipedia_title": "Venom (character)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15711870",
+          "Q2911641",
+          "Q65967030"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q1621261",
+          "revision": 2575572711
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q1621261",
+        "revision": 2575572711
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:eddie_brock",
+    "name": "Eddie Brock",
+    "aliases": [],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q2604715",
+    "wikipedia_title": "Eddie Brock",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15632617",
+          "Q15711870"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q2604715",
+          "revision": 2579913569
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q2604715",
+        "revision": 2579913569
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:carnage",
+    "name": "Carnage",
+    "aliases": [
+      "Carnage symbiote"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q1753328",
+    "wikipedia_title": "Carnage (character)",
+    "relationships": [
+      {
+        "predicate": "offspring_of",
+        "target": "marvel:comics:venom",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1390982998",
+          "section": "Lead",
+          "revision": 1390982998
+        }
+      }
+    ],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q1569167",
+          "Q15773347",
+          "Q2911641",
+          "Q65967030"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q1753328",
+          "revision": 2575573483
+        }
+      },
+      "creators": {
+        "value": [
+          "David Michelinie",
+          "Mark Bagley"
+        ],
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1390982998",
+          "section": "Lead",
+          "revision": 1390982998
+        }
+      },
+      "first_appearance": {
+        "value": "The Amazing Spider-Man #361 (first full appearance)",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1390982998",
+          "section": "Lead",
+          "revision": 1390982998
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q1753328",
+        "revision": 2575573483
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:cletus_kasady",
+    "name": "Cletus Kasady",
+    "aliases": [],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q55607777",
+    "wikipedia_title": "Cletus Kasady",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15632617",
+          "Q1569167",
+          "Q15711870",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q55607777",
+          "revision": 2575585225
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q55607777",
+        "revision": 2575585225
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:toxin",
+    "name": "Toxin",
+    "aliases": [
+      "Toxin symbiote"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q2657400",
+    "wikipedia_title": "Toxin (character)",
+    "relationships": [
+      {
+        "predicate": "offspring_of",
+        "target": "marvel:comics:carnage",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1379663856",
+          "section": "Lead",
+          "revision": 1379663856
+        }
+      },
+      {
+        "predicate": "bonded_to_host",
+        "target": "marvel:comics:eddie_brock",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1379663856",
+          "section": "Lead",
+          "revision": 1379663856
+        }
+      }
+    ],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15632617"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q2657400",
+          "revision": 2575578221
+        }
+      },
+      "creators": {
+        "value": [
+          "Peter Milligan",
+          "Clayton Crain"
+        ],
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1379663856",
+          "section": "Lead",
+          "revision": 1379663856
+        }
+      },
+      "first_appearance": {
+        "value": "Venom/Carnage #2",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1379663856",
+          "section": "Lead",
+          "revision": 1379663856
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q2657400",
+        "revision": 2575578221
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:spider_man",
+    "name": "Spider-Man",
+    "aliases": [
+      "Peter Parker"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q79037",
+    "wikipedia_title": "Spider-Man",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q14831768",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q79037",
+          "revision": 2580242378
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q79037",
+        "revision": 2580242378
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:miles_morales",
+    "name": "Miles Morales",
+    "aliases": [
+      "Miles Morales Spider-Man",
+      "Spider-Man"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q59826",
+    "wikipedia_title": "Miles Morales",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q14831768",
+          "Q15632617"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q59826",
+          "revision": 2576491597
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q59826",
+        "revision": 2576491597
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:thor",
+    "name": "Thor",
+    "aliases": [
+      "Thor Odinson"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q717588",
+    "wikipedia_title": "Thor (Marvel Comics)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q17624054",
+          "Q4412856"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q717588",
+          "revision": 2576594180
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q717588",
+        "revision": 2576594180
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:thanos",
+    "name": "Thanos",
+    "aliases": [],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q2276627",
+    "wikipedia_title": "Thanos",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q89050960"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q2276627",
+          "revision": 2577853234
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q2276627",
+        "revision": 2577853234
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:iron_man",
+    "name": "Iron Man",
+    "aliases": [
+      "Tony Stark"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q180704",
+    "wikipedia_title": "Iron Man",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q15632617",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q180704",
+          "revision": 2580778597
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q180704",
+        "revision": 2580778597
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:hulk",
+    "name": "Hulk",
+    "aliases": [
+      "Bruce Banner"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q188760",
+    "wikipedia_title": "Hulk",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q1114461",
+          "Q14831768",
+          "Q15773347",
+          "Q96239200"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q188760",
+          "revision": 2579973057
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q188760",
+        "revision": 2579973057
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:scarlet_witch",
+    "name": "Scarlet Witch",
+    "aliases": [
+      "Wanda Maximoff"
+    ],
+    "entity_type": "character",
+    "continuity": "comics",
+    "wikidata_id": "Q929285",
+    "wikipedia_title": "Scarlet Witch",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q14831768"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q929285",
+          "revision": 2579968798
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q929285",
+        "revision": 2579968798
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:secret_wars_1984",
+    "name": "Secret Wars (1984)",
+    "aliases": [
+      "Secret Wars",
+      "Marvel Super Heroes Secret Wars"
+    ],
+    "entity_type": "storyline",
+    "continuity": "comics",
+    "wikidata_id": "Q472166",
+    "wikipedia_title": "Secret Wars",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q3297186"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q472166",
+          "revision": 2580842310
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q472166",
+        "revision": 2580842310
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:secret_wars_2015",
+    "name": "Secret Wars (2015)",
+    "aliases": [
+      "Secret Wars"
+    ],
+    "entity_type": "storyline",
+    "continuity": "comics",
+    "wikidata_id": "Q19363451",
+    "wikipedia_title": "Secret Wars (2015 comic book)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q115378877"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q19363451",
+          "revision": 2576275482
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q19363451",
+        "revision": 2576275482
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:mcu:thor",
+    "name": "Thor",
+    "aliases": [
+      "Thor Odinson"
+    ],
+    "entity_type": "character",
+    "continuity": "mcu",
+    "wikidata_id": "Q24046102",
+    "wikipedia_title": "Thor (Marvel Cinematic Universe)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q15773347",
+          "Q66311261"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q24046102",
+          "revision": 2580958557
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q24046102",
+        "revision": 2580958557
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:mcu:spider_man",
+    "name": "Spider-Man",
+    "aliases": [
+      "Peter Parker"
+    ],
+    "entity_type": "character",
+    "continuity": "mcu",
+    "wikidata_id": "Q23991129",
+    "wikipedia_title": "Peter Parker (Marvel Cinematic Universe)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q15632617",
+          "Q15773347"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q23991129",
+          "revision": 2580710600
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q23991129",
+        "revision": 2580710600
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:real:chris_hemsworth",
+    "name": "Chris Hemsworth",
+    "aliases": [],
+    "entity_type": "person",
+    "continuity": "real",
+    "wikidata_id": "Q54314",
+    "wikipedia_title": "Chris Hemsworth",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q5"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q54314",
+          "revision": 2578781843
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q54314",
+        "revision": 2578781843
+      }
+    ]
+  }
+]

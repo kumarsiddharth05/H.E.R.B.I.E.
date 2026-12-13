@@ -31,6 +31,7 @@ class Identity:
     title: str
     kind: str
     source_coverage: str
+    wikidata_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,33 @@ def normalize(query: str) -> str:
     return normalized
 
 
+def marvel_records():
+    path = Path(__file__).resolve().parents[2] / "data" / "marvel-entities.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+
+
+def with_marvel_registry(names):
+    """Augment the indexed identities with independently maintained identities."""
+    records = marvel_records()
+    merged = dict(names)
+    aliases = {}
+    for row in records:
+        identity = Identity(
+            row["entity_id"],
+            row["wikipedia_title"],
+            row["entity_type"],
+            {"comics": "marvel_comics"}.get(row["continuity"], row["continuity"]),
+            row["wikidata_id"],
+        )
+        for alias in [row["name"], *row["aliases"]]:
+            key = tuple(WORDS.findall(unicodedata.normalize("NFKC", alias).casefold()))
+            aliases.setdefault(key, []).append(identity)
+    merged.update({key: tuple(dict.fromkeys(values)) for key, values in aliases.items()})
+    return merged
+
+
 def resolve(query: str, names: dict[tuple[str, ...], tuple[Identity, ...]]) -> tuple[Mention, ...]:
+    query = unicodedata.normalize("NFKC", query)
     words = list(WORDS.finditer(query))
     folded = [word.group().casefold() for word in words]
     maximum = max(map(len, names), default=0)

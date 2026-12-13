@@ -75,7 +75,7 @@ def collect(contact: str, titles: tuple[str, ...] = TITLES) -> dict:
             {
                 "action": "parse",
                 "oldid": doc.revision_id,
-                "prop": "text|revid",
+                "prop": "text|sections|revid",
                 "disableeditsection": 1,
                 "format": "json",
                 "formatversion": 2,
