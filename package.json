@@ -3,17 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend\" \"npm:frontend\"",
+    "dev": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:v3\" \"npm:frontend\"",
     "dev:v2": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:v2\" \"npm:frontend\"",
     "backend:v2": "node scripts/python.mjs -m herbie.local_api --engine v2",
-    "dev:offline": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:offline\" \"npm:frontend\"",
-    "backend": "node scripts/python.mjs -m herbie.local_api --use-verified-groq",
-    "backend:offline": "node scripts/python.mjs -m herbie.local_api --offline",
+    "dev:offline": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:offline:v2\" \"npm:frontend\"",
+    "backend": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus --use-verified-groq",
+    "backend:offline": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus --offline",
+    "backend:offline:v2": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus --offline",
     "frontend": "npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort",
     "build": "npm --prefix frontend run build",
     "test": "node scripts/python.mjs -m pytest && npm --prefix frontend test",
     "dev:v3": "concurrently --kill-others --success first --names api,web --prefix-colors cyan,magenta \"npm:backend:v3\" \"npm:frontend\"",
-    "backend:v3": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus"
+    "backend:v3": "node scripts/python.mjs -m herbie.local_api --engine v2 --prefer-expanded-corpus --use-verified-groq"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

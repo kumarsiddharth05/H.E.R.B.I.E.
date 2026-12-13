@@ -307,21 +307,21 @@ Use `npm.cmd` in Windows PowerShell or `npm` in other shells.
 
 | Root command | Purpose |
 | --- | --- |
-| `npm run dev` | Start FastAPI and Vite with verified free Groq inference |
-| `npm run dev:offline` | Start both without hosted retrieval or inference |
-| `npm run backend` | Start only FastAPI with verified free Groq inference |
-| `npm run backend:offline` | Start only FastAPI without hosted retrieval or inference |
+| `npm run dev` | Start the V2 expanded-corpus backend and Vite with verified Groq as the manual primary |
+| `npm run dev:offline` | Start the V2 workspace without hosted retrieval or inference |
+| `npm run backend` | Start only the V2 expanded-corpus backend with verified free Groq inference |
+| `npm run backend:offline` | Start only the V2 expanded-corpus backend offline |
 | `npm run frontend` | Start only Vite on port 5173 |
 | `npm run build` | Build the frontend into `frontend/dist` |
 | `npm test` | Run Pytest and the mocked Playwright suite |
 
-Use the Groq startup commands after confirming available free quota.
-They use the existing server-side `GROQ_API_KEY` or
-`GROQ_GPT_OSS_120B_API_KEY` for GPT-OSS 120B with fallback disabled.
-Starting either mode sends no inference requests. The local API
-launcher selects the existing pilot snapshot when the default
-knowledge database is absent, binds to loopback, and accepts local
-Host names only.
+Use the online startup commands after confirming free quota for the selected
+provider. The default `dev` command uses the existing server-side `GROQ_API_KEY`
+or `GROQ_GPT_OSS_120B_API_KEY` for GPT-OSS 120B with automatic fallback disabled.
+Starting either mode sends no inference requests. The default launcher selects
+the V2 engine and expanded corpus, binds to loopback, and accepts local Host
+names only. Offline mode deliberately disables chat inference; it is for
+checking layout, saved conversations and local API behavior.
 
 Install Playwright's browser once before running the full regression suite.
 
