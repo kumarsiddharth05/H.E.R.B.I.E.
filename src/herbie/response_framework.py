@@ -258,41 +258,87 @@ def finalize_framework(
         status="completed" if images else "not_applicable"
     )
 
-    primary_ids = tuple(item.entity_id for item in state.primary_subjects)
+
+    primary_ids = tuple(
+        item.entity_id for item in state.primary_subjects
+    )
     blocks: list[FrameworkBlock] = []
-    if state.narrative:
+
+    narrative_count = len(state.narrative)
+
+    components = [
+        FrameworkBlock.model_validate(component.model_dump())
+        for component in state.planned_components
+        if component.kind != "subject"
+    ]
+
+    has_enrichment = bool(components or images)
+
+    # Open naturally with generated narrative.
+    if narrative_count:
+        intro_count = 1 if has_enrichment else narrative_count
+
         blocks.append(
             FrameworkBlock(
-                id="narrative", kind="narrative", segment_indices=tuple(range(len(state.narrative)))
+                id="narrative-intro",
+                kind="narrative",
+                segment_indices=tuple(range(intro_count)),
             )
         )
-    if primary_ids:
-        blocks.append(FrameworkBlock(id="subjects", kind="subject", subject_ids=primary_ids))
-    if state.planned_components:
-        for component in state.planned_components:
-            if component.kind == "subject":
-                continue
-            blocks.append(FrameworkBlock.model_validate(component.model_dump()))
+    else:
+        intro_count = 0
+
+    # Keep subject-specific visual material close to the introduction.
     if images:
         blocks.append(
             FrameworkBlock(
                 id="visuals",
                 kind="visual",
                 asset_ids=tuple(
-                    image.asset_id or image.url or image.source_url for image in images
+                    image.asset_id or image.url or image.source_url
+                    for image in images
                 ),
                 subject_ids=tuple(
                     dict.fromkeys(
                         subject.entity_id
                         for subject in state.primary_subjects
                         if any(
-                            (image.entity or "").casefold() == subject.name.casefold()
+                            (image.entity or "").casefold()
+                            == subject.name.casefold()
                             for image in images
                         )
                     )
                 ),
             )
         )
+
+    # Present meaningful structured components.
+    blocks.extend(
+        component
+        for component in components
+        if component.kind != "sources"
+    )
+
+    # Continue the explanation without duplicating the introduction.
+    if narrative_count > intro_count:
+        blocks.append(
+            FrameworkBlock(
+                id="narrative-body",
+                kind="narrative",
+                segment_indices=tuple(
+                    range(intro_count, narrative_count)
+                ),
+            )
+        )
+
+    # Keep supporting references at the end.
+    blocks.extend(
+        component
+        for component in components
+        if component.kind == "sources"
+    )
+
+
     if not response.v2 or not response.v2.incomplete:
         outcome: Outcome = "completed"
     elif state.narrative:

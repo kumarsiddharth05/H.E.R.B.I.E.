@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from threading import Event, Lock
 from time import monotonic
 from uuid import uuid4
-
+from herbie.subject_discovery import discover_subjects
 import httpx
 
 from herbie.agent import DEFAULT_LIMITS
@@ -506,7 +506,38 @@ class ApiService:
 
             def prepare_turn(data, evidence_map):
                 nonlocal framework_state, image_tasks
-                framework_state = prepare_framework(request.message, data, evidence_map)
+
+                discovered = discover_subjects(
+                    request.message,
+                    names,
+                    medium=data.get("required_segment_continuity"),
+                    budget=min(
+                        3.0,
+                        max(0.0, deadline.remaining() - 5.0)
+                    ),
+                )
+
+                primary = data.setdefault("primary_entities", [])
+                existing_ids = {
+                    item["entity_id"] for item in primary
+                }
+
+                for subject in discovered:
+                    if subject["entity_id"] not in existing_ids:
+                        primary.append(subject)
+                        existing_ids.add(subject["entity_id"])
+
+                event(
+                    "discovery",
+                    "complete",
+                    discovered=len(discovered),
+                )
+
+                framework_state = prepare_framework(
+                    request.message,
+                    data,
+                    evidence_map
+                )
                 event(
                     "framework",
                     "prepared",
@@ -654,7 +685,7 @@ class ApiService:
                 event(
                     "framework",
                     "degraded" if framework_degraded else "complete",
-                    outcome=response.framework.completion_outcome,
+                    completion_outcome=response.framework.completion_outcome,
                 )
             except (KeyError, TypeError, ValueError, StopIteration) as exc:
                 framework_degraded = True
