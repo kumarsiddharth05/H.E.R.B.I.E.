@@ -291,6 +291,9 @@ def chat_response(
         if reason in ("stop", "length", "tool_calls", "content_filter", "REFUSAL", "MAX_TOKENS")
         else ("missing" if reason is None else "other"),
         "completion_text": "present" if content else "empty",
+        "cached_input_tokens": token_count(
+            dictionary(raw.get("prompt_tokens_details")).get("cached_tokens")
+        ),
         "reasoning_tokens": token_count(
             dictionary(raw.get("completion_tokens_details")).get("reasoning_tokens")
         ),
@@ -803,6 +806,7 @@ class GeminiProvider:
             if isinstance(reason, str)
             else "missing",
             "reasoning_tokens": thoughts,
+            "cached_input_tokens": token_count(raw.get("cachedContentTokenCount")),
             "visible_output_tokens": token_count(raw.get("candidatesTokenCount")),
             "completion_text": "present" if content.strip() else "empty",
             "provider_http_status": response.status_code,

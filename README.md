@@ -13,14 +13,15 @@ V3 uses the expanded corpus at `data/v3-knowledge.sqlite` when present.
 An explicit `HERBIE_API_KNOWLEDGE_DB` takes precedence. The V2 engine and
 public transcript contracts are shared with V3, and the previous interface
 is preserved on `redesign/model-first`.
-[V3 implementation and verification](docs/v3_marvel_intelligence.md) · [Interface, live citations and provider checks](docs/v3_interface_and_providers.md) · [Multi-model registry and qualification](docs/v3_multi_model_inference.md) · [Inference corrections and replay](docs/v3_inference_corrective_pass.md)
+[V3 implementation and verification](docs/v3_marvel_intelligence.md) · [Interface, live citations and provider checks](docs/v3_interface_and_providers.md) · [Multi-model registry and qualification](docs/v3_multi_model_inference.md) · [Inference corrections and replay](docs/v3_inference_corrective_pass.md) · [V3.1 single-call architecture](docs/v31_inference.md)
 
 ## V2 provider configuration
 
 Run `npm run dev:v2` from the project root and open the local workspace.
 Choose a provider and model in the top-right menu. You can switch routes within a
 conversation, and a failed request keeps your draft. Each turn uses the chosen
-route for both Decide and Compose. V2 has no automatic provider fallback.
+route for one generation request. Python prepares the conversation context and
+retrieved evidence. V2 has no automatic provider fallback.
 [Local workspace](http://127.0.0.1:5173)
 
 Groq remains the default. Groq, Cloudflare and SambaNova use local free-access

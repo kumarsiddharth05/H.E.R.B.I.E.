@@ -274,5 +274,5 @@ def test_v3_exact_registry_and_capability_states(tmp_path, monkeypatch):
         nvidia = next(row for row in config["providers"] if row["id"] == "nvidia")
         lightning = next(row for row in nvidia["models"] if row["id"] == model)
         assert lightning["standalone_verified"] and not lightning["application_qualified"]
-        assert lightning["available"] and lightning["decide_tokens"] == 4096
+        assert lightning["available"] and lightning["decide_tokens"] is None
         assert lightning["availability_state"] == "ready"

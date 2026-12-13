@@ -111,6 +111,7 @@ class ApiService:
         self.conversations = ConversationStore(settings.conversation_db)
         self.model_budget = ProviderBudget()
         self.diagnostics_lock = Lock()
+        self.active_conversations: set[str] = set()
         self.provider_observations: dict[tuple[str, str], dict] = {}
 
     def readiness(self, deadline: Deadline) -> ReadinessResponse:
@@ -286,7 +287,7 @@ class ApiService:
                             target.configuration_issue
                             or "Manual trial on the confirmed free route."
                         )
-                    decide_timeout, compose_timeout = self.settings.model_timeouts.get(
+                    _, compose_timeout = self.settings.model_timeouts.get(
                         f"{provider}:{selected}",
                         (profile.timeout, profile.compose_timeout or profile.timeout)
                         if profile
@@ -301,10 +302,10 @@ class ApiService:
                             application_qualified=qualified,
                             experimental=bool(profile and profile.experimental),
                             reasoning_control=profile.reasoning or None if profile else None,
-                            decide_tokens=profile.decide if profile else None,
+                            decide_tokens=None,
                             compose_tokens=profile.compose if profile else None,
                             stage_timeout_seconds=min(
-                                decide_timeout, self.settings.upstream_timeout
+                                compose_timeout, self.settings.upstream_timeout
                             ),
                             compose_timeout_seconds=min(
                                 compose_timeout, self.settings.upstream_timeout
@@ -377,7 +378,7 @@ class ApiService:
     def _model_chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
         snapshot, messages = None, []
         if request.conversation_id is not None:
-            snapshot, messages = self.conversations.read(str(request.conversation_id), limit=20)
+            snapshot, messages = self.conversations.read(str(request.conversation_id), limit=50)
         replaced = str(request.regenerate_message_id) if request.regenerate_message_id else None
         regeneration_user = None
         if replaced:
@@ -423,6 +424,7 @@ class ApiService:
             record = {
                 "time": datetime.now(UTC).isoformat(),
                 "trace": trace,
+                "conversation_id": snapshot.id if snapshot else None,
                 "provider": provider,
                 "model": selected,
                 "phase": phase,
@@ -609,7 +611,7 @@ class ApiService:
             )
         if model_key in MODELS and (not evidence or not evidence.application_qualified):
             complete_turn = (
-                {"decide", "compose"} <= phases
+                "compose" in phases
                 and response.v2
                 and not response.v2.incomplete
                 and not response.abstained
@@ -624,7 +626,6 @@ class ApiService:
                                 "credential_fingerprint": credential_fingerprint(env, provider),
                                 "free_confirmed": True,
                                 "application_qualified": True,
-                                "decide": True,
                                 "compose": True,
                                 "conversation": True,
                                 "authenticated": True,
@@ -637,13 +638,26 @@ class ApiService:
                 except (OSError, ValueError):
                     event("qualification", "storage_error")
             else:
-                event("qualification", "pending", reason="no_complete_decide_compose_turn")
+                event("qualification", "pending", reason="no_complete_generation_turn")
         event("turn", "ok", persisted=snapshot is not None)
         return result
 
     def chat(self, request: ChatRequest, deadline: Deadline) -> ChatResponse:
         if self.settings.engine == "v2":
-            return self._model_chat(request, deadline)
+            if request.conversation_id is None:
+                return self._model_chat(request, deadline)
+            key = str(request.conversation_id)
+            with self.diagnostics_lock:
+                if key in self.active_conversations:
+                    raise ApiError(
+                        409, "turn_in_progress", "A turn is already active in this conversation."
+                    )
+                self.active_conversations.add(key)
+            try:
+                return self._model_chat(request, deadline)
+            finally:
+                with self.diagnostics_lock:
+                    self.active_conversations.remove(key)
         if (
             request.provider is not None
             or request.model is not None

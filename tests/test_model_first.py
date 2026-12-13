@@ -12,23 +12,19 @@ from evaluation.stage_venom import ArticleText
 from herbie.api import create_app
 from herbie.api_models import ApiSettings
 from herbie.api_service import ApiService
+from herbie.conversation import StoredMessage
 from herbie.conversation_markdown import parse_answer, quote_options, split_followups
 from herbie.index_corpus import point_id
 from herbie.llm import LLMError, ProviderResponse, Target, Usage
 from herbie.llm_providers import CLOUDFLARE_GPT_OSS, CloudflareProvider
+from herbie.model_first import history_context
 from herbie.records import sha256
 from herbie.retrieval import passage
 from herbie.vector_store import CloudError, SearchHit
 
 
 def reply(text):
-    return {"decision": {"action": "reply", "reply": text}}
-
-
-def search(*queries, focus="Venom", depth="standard"):
-    return {
-        "decision": {"action": "search", "queries": list(queries), "focus": focus, "depth": depth}
-    }
+    return "[conversation] " + text
 
 
 class Model:
@@ -113,21 +109,14 @@ def test_real_api_path_uses_plain_markdown_and_preserves_scoped_context(vertical
     model.responses.extend(
         [
             reply("Hey! What corner of Marvel should we explore?"),
-            search("Venom origin", "venom origin"),
             lambda context: (
                 f"[sourced] Eddie Brock hosted the symbiote. [{context['excerpts'][0]['id']}]\n\n"
                 "[general] Their rivalry makes a good starting point."
             ),
-            search("Venom MCU appearances"),
             "[general|marvel_comics] This is from another continuity.\n\n"
             "[conversation|mcu] I couldn’t establish his MCU appearances from my sources.",
-            {
-                "decision": {
-                    "action": "clarify",
-                    "reply": "Which host do you mean?",
-                    "choices": ["Eddie Brock", "Flash Thompson"],
-                }
-            },
+            "[conversation] Which host do you mean?\n"
+            "[[clarify]] Eddie Brock\n[[clarify]] Flash Thompson",
         ]
     )
 
@@ -142,11 +131,11 @@ def test_real_api_path_uses_plain_markdown_and_preserves_scoped_context(vertical
     lore = ask("Explore Venom", provider="cloudflare")
     assert lore["v2"]["coverage"] == "mixed"
     assert lore["citations"][0]["revision_id"] == 20
-    assert lore["v2"]["inference_calls"] == 2 and len(store.calls) == 1
-    assert [request.mode for request, _ in model.calls] == ["native", "native", "text"]
+    assert lore["v2"]["inference_calls"] == 1 and len(store.calls) == 1
+    assert [request.mode for request, _ in model.calls] == ["text", "text"]
     scope = ask("What about him there?", continuity="mcu")
     assert "another continuity" not in scope["answer"]
-    assert model.calls[-2][1]["transcript"][-1]["topic_hint"] == "Venom"
+    assert model.calls[-1][1]["transcript"][-2]["text"] == "Explore Venom"
     assert "mcu" in str(store.calls[-1][1])
     assert ask("And the other one?")["status"] == "clarification_needed"
     saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"]
@@ -156,28 +145,26 @@ def test_real_api_path_uses_plain_markdown_and_preserves_scoped_context(vertical
 @pytest.mark.parametrize(
     "failed",
     [
-        {"broken": "PRIVATE MODEL TEXT"},
+        LLMError("invalid_response", "PRIVATE MODEL TEXT"),
         LLMError("output_limit", "PRIVATE PROVIDER TEXT"),
-        reply(" "),
-        search(" "),
+        " ",
     ],
 )
-def test_decide_fails_without_an_extra_inference_call(vertical, tmp_path, failed):
+def test_generation_fails_without_an_extra_inference_call(vertical, tmp_path, failed):
     api, model, store, _ = vertical
     model.responses += [failed]
     response = api.post("/api/v1/chat", json={"message": "Explore an origin"})
     assert response.status_code == 502
-    assert len(model.calls) == 1 and not store.calls
+    assert len(model.calls) == 1 and len(store.calls) == 1
     log = (tmp_path / "chat.v2-diagnostics.jsonl").read_text()
     assert "PRIVATE" not in log and "Explore an origin" not in log
-    assert '"phase":"compose"' not in log
+    assert '"phase":"decide"' not in log
 
 
 def test_partial_generation_is_persisted_and_visible_to_next_turn(vertical):
     api, model, _, _ = vertical
     thread = api.post("/api/v1/conversations").json()["id"]
     model.responses += [
-        search("Venom", depth="deep"),
         ProviderResponse(
             "[general] The symbiote has several hosts. The",
             usage=Usage(200, 90, 290),
@@ -189,23 +176,21 @@ def test_partial_generation_is_persisted_and_visible_to_next_turn(vertical):
     def post(text):
         return api.post("/api/v1/chat", json={"message": text, "conversation_id": thread})
 
-    result = post("How could the hosts react?").json()
+    result = post("What if the hosts joined forces?").json()
     assert result["v2"]["incomplete"] and result["v2"]["followups"]
     assert result["answer"] == "The symbiote has several hosts."
-    assert model.calls[1][0].reasoning_effort == "medium"
+    assert model.calls[0][0].reasoning_effort == "low"
     assert post("Continue").status_code == 200
     assert model.calls[-1][1]["transcript"][-1]["incomplete"]
 
 
 def test_a_lore_sized_direct_reply_is_labeled_unverified(vertical):
     api, model, store, _ = vertical
-    model.responses.append(
-        reply("The character adopted a new identity.\n\nThis was a turning point.")
-    )
+    model.responses.append("The character adopted a new identity.\n\nThis was a turning point.")
     result = api.post("/api/v1/chat", json={"message": "How did she become a hero?"}).json()
     assert result["v2"]["coverage"] == "unverified"
     assert all(item["basis"] == "general" for item in result["v2"]["segments"])
-    assert len(model.calls) == 1 and not store.calls
+    assert len(model.calls) == 1 and len(store.calls) == 1
 
 
 def test_rate_limit_keeps_cooldown_without_repeat_or_fallback(vertical):
@@ -225,7 +210,7 @@ def test_failed_retrieval_composes_and_conversations_are_isolated(vertical, monk
         raise CloudError("private")
 
     monkeypatch.setattr("herbie.api_service.connect", blocked)
-    model.responses += [search("Venom"), "Here is an unverified overview.", reply("Welcome!")]
+    model.responses += ["Here is an unverified overview.", reply("Welcome!")]
     result = api.post("/api/v1/chat", json={"message": "Tell me more about Venom"}).json()
     assert result["v2"]["retrieval_unavailable"] and result["v2"]["coverage"] == "unverified"
     assert api.post("/api/v1/chat", json={"message": "Hello"}).status_code == 200
@@ -264,20 +249,17 @@ def test_cloudflare_accepts_partial_text_only_when_requested(tmp_path, monkeypat
     def respond(request):
         body = json.loads(request.content)
         sent.append(body)
-        routing = bool(body.get("response_format"))
-        content = (
-            json.dumps(search("Venom"))
-            if routing
-            else ("[general] The symbiote has multiple hosts. Some")
-        )
         return httpx.Response(
             200,
             json={
                 "model": CLOUDFLARE_GPT_OSS,
                 "choices": [
                     {
-                        "finish_reason": "stop" if routing else "length",
-                        "message": {"content": content, "reasoning": "PRIVATE"},
+                        "finish_reason": "length",
+                        "message": {
+                            "content": "[general] The symbiote has multiple hosts. Some",
+                            "reasoning": "PRIVATE",
+                        },
                     }
                 ],
                 "usage": {
@@ -300,7 +282,7 @@ def test_cloudflare_accepts_partial_text_only_when_requested(tmp_path, monkeypat
                 "/api/v1/chat", json={"message": "Explore Venom", "provider": "cloudflare"}
             )
     assert response.status_code == 200 and response.json()["v2"]["incomplete"]
-    assert [body["reasoning_effort"] for body in sent] == ["low", "low"]
+    assert [body["reasoning_effort"] for body in sent] == ["low"]
     assert "response_format" not in sent[-1]
     trace = (tmp_path / "chat.v2-diagnostics.jsonl").read_text()
     assert '"reasoning_tokens":12' in trace and "PRIVATE" not in trace
@@ -324,9 +306,7 @@ def test_scoped_lore_reply_uses_compose_and_keeps_context(vertical):
     api, model, store, _ = vertical
     thread = api.post("/api/v1/conversations").json()["id"]
     model.responses += [
-        search("Venom", focus="Venom"),
         "[general] Eddie Brock and Flash Thompson are associated with Venom.",
-        reply("A long unscoped lore answer. " * 15),
         "[general|mcu] I can discuss the MCU separately.\n\n"
         "The retrieved material does not establish the same story for that continuity.\n\n"
         "[general|marvel_comics] Exclude this comics block.",
@@ -372,7 +352,6 @@ def test_editorial_followups_are_optional_and_survive_persistence(vertical):
     api, model, _, _ = vertical
     thread = api.post("/api/v1/conversations").json()["id"]
     model.responses += [
-        search("Venom"),
         "[general] ## Divided loyalties\n\n[general] Two character arcs intersect here.\n\n"
         "[[followup]] What drives the rivalry?\n[[followup]] How does Brock change over time?\n"
         "[[followup]] Follow https://example.com?",
@@ -410,8 +389,7 @@ def test_explicit_quote_selects_a_request_local_sentence_through_compose(vertica
     api, model, _, _ = vertical
     thread = api.post("/api/v1/conversations").json()["id"]
     model.responses += [
-        search("Venom", depth="brief"),
-        lambda context: {"sentence_id": next(iter(context["sentences"]))},
+        lambda context: "[quote] [" + next(iter(context["quote_ids"])) + "]",
     ]
     response = api.post(
         "/api/v1/chat",
@@ -422,7 +400,7 @@ def test_explicit_quote_selects_a_request_local_sentence_through_compose(vertica
     )
     assert response.status_code == 200
     result = response.json()
-    assert result["v2"]["inference_calls"] == 2
+    assert result["v2"]["inference_calls"] == 1
     assert result["citations"][0]["excerpt"] == hit().text
     assert result["answer"] == "> " + hit().text
     saved = api.get(f"/api/v1/conversations/{thread}").json()["messages"][-1]
@@ -473,7 +451,7 @@ def test_ordinary_turn_persists_qualification(tmp_path, vertical, monkeypatch):
         lambda client, env, provider, selected: Target(provider, selected, model),
     )
     thread = api.post("/api/v1/conversations").json()["id"]
-    model.responses += [search("Venom", depth="brief"), "[general] Eddie Brock hosted Venom."]
+    model.responses += ["[general] Eddie Brock hosted Venom."]
     payload = {
         "conversation_id": thread,
         "message": "Who hosted Venom?",
@@ -481,7 +459,7 @@ def test_ordinary_turn_persists_qualification(tmp_path, vertical, monkeypatch):
         "model": route,
     }
     response = api.post("/api/v1/chat", json=payload)
-    assert response.status_code == 200 and len(model.calls) == 2
+    assert response.status_code == 200 and len(model.calls) == 1
     other = ApiService(service.settings)
     row = next(p for p in other.capabilities().providers if p.id == "gemini")
     qualified = next(m for m in row.models if m.id == route)
@@ -514,7 +492,7 @@ def test_v2_progress_and_cancellation_prevent_compose_and_persistence(vertical):
     def blocked(_):
         entered.set()
         assert released.wait(5)
-        return search("Venom")
+        return "[general] Venom has had multiple hosts."
 
     model.responses.append(blocked)
     with api, ThreadPoolExecutor() as executor:
@@ -525,7 +503,11 @@ def test_v2_progress_and_cancellation_prevent_compose_and_persistence(vertical):
         )
         try:
             assert entered.wait(5)
-            assert api.get(progress).json() == {"phase": "decide"}
+            assert api.get(progress).json() == {"phase": "compose"}
+            duplicate = api.post(
+                "/api/v1/chat", json={"conversation_id": thread, "message": "Explore Venom"}
+            )
+            assert duplicate.json()["error"]["code"] == "turn_in_progress"
             assert api.delete(progress).status_code == 204
             assert api.get(progress).json() == {"phase": "cancelling"}
         finally:
@@ -545,3 +527,62 @@ def test_extracted_followups_leave_no_orphan_heading():
     )
     assert answer == "[sourced] Brock hosted Venom. [e1]"
     assert questions == ["What happened to Brock afterward?"]
+
+
+def test_idle_and_model_switch_do_not_infer_and_submission_sends_only_selected_route(
+    monkeypatch, tmp_path
+):
+    from herbie.llm_providers import GroqProvider
+
+    requests = []
+
+    def upstream(request):
+        requests.append(request.url.host)
+        assert json.loads(request.content)["model"] == "openai/gpt-oss-120b"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": "[conversation] Welcome!"}}
+                ]
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(upstream)) as upstream_client:
+        service = ApiService(ApiSettings(engine="v2", conversation_db=tmp_path / "test.sqlite"))
+        original = service.model_target
+
+        def target(client, env, provider, model=None):
+            if provider == "groq":
+                return Target(
+                    provider, "openai/gpt-oss-120b", GroqProvider(upstream_client, "test")
+                )
+            return original(client, env, provider, model)
+
+        monkeypatch.setattr(service, "model_target", target)
+        monkeypatch.setattr("herbie.api_service.environment", dict)
+        with TestClient(create_app(service=service)) as api:
+            assert api.get("/health").status_code == 200
+            assert api.get("/api/v1/capabilities").status_code == 200
+            thread = api.post("/api/v1/conversations").json()["id"]
+            assert api.get(f"/api/v1/conversations/{thread}").status_code == 200
+            assert not requests
+            result = api.post(
+                "/api/v1/chat",
+                json={"conversation_id": thread, "message": "Hi", "provider": "groq"},
+            )
+            assert result.status_code == 200
+            assert requests == ["api.groq.com"]
+            assert result.json()["v2"]["inference_calls"] == 1
+
+
+def test_extended_history_keeps_relevant_earlier_user_context_within_budget():
+    texts = ["Tell me about Knull's origin."] + ["Unrelated topic " * 70] * 35
+    messages = [
+        StoredMessage(str(i), "thread", i, "user", text, "", None, None, None)
+        for i, text in enumerate(texts)
+    ]
+    context = history_context(messages, "How does Knull return?")
+    assert context[0]["text"] == texts[0]
+    assert len(context) == 5
+    assert len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode()) <= 3800
