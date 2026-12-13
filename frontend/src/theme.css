@@ -1,28 +1,30 @@
 :root {
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Commissioner Variable", Commissioner, system-ui, sans-serif;
   --display: "Newsreader Variable", Newsreader, Georgia, serif;
-  --brand: #bd1928;
+  --composer: light-dark(#f2f2f2, #232323);
+  --signal: #ed1d24;
+  --brand: #c91424;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --shell: #151416;
-  --surface: #101011;
-  --raised: #211f22;
-  --overlay-surface: #151416;
-  --ink: #f4f0ed;
-  --muted: #b1acb2;
-  --line: #322e33;
-  --field-line: #453941;
-  --primary: #ff777d;
+  --shell: #181818;
+  --surface: #121212;
+  --raised: #202020;
+  --overlay-surface: #181818;
+  --ink: #f1f0ed;
+  --muted: #a3a3a3;
+  --line: #303030;
+  --field-line: #383838;
+  --primary: #aec7ff;
   --on-primary: #271013;
-  --selected: #252326;
-  --on-selected: #f4f0ed;
+  --selected: #292929;
+  --on-selected: #f1f0ed;
   --caution: #ffdbA2;
   --caution-surface: #402d0a;
   --error: #ffdad6;
   --error-surface: #410002;
-  --background: #101011;
-  --ambient: #101011;
-  --hover: #fff1;
+  --background: #121212;
+  --ambient: #121212;
+  --hover: #292929;
   --shadow: 0 18px 64px #0005;
   --quick: 140ms;
   --panel: 250ms;
@@ -34,18 +36,18 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --shell: #f4f0ed;
+    --shell: #f1f0ed;
     --surface: #fff;
-    --raised: #f3edef;
+    --raised: #ededed;
     --overlay-surface: #fcf8f6;
     --ink: #18181b;
     --muted: #625961;
     --line: #d9cfd3;
     --field-line: #aaa0a5;
-    --primary: #9c192d;
+    --primary: #254d87;
     --on-primary: #fff;
-    --selected: #f3e7ea;
-    --on-selected: #392027;
+    --selected: #e8e8e8;
+    --on-selected: #222222;
     --caution: #674700;
     --caution-surface: #fff3d6;
     --error: #93000a;
@@ -59,18 +61,18 @@
 }
 
 :root[data-theme="light"] {
-  --shell: #f4f0ed;
+  --shell: #f1f0ed;
   --surface: #fff;
-  --raised: #f3edef;
+  --raised: #ededed;
   --overlay-surface: #fcf8f6;
   --ink: #18181b;
   --muted: #625961;
   --line: #d9cfd3;
   --field-line: #aaa0a5;
-  --primary: #9c192d;
+  --primary: #254d87;
   --on-primary: #fff;
-  --selected: #f3e7ea;
-  --on-selected: #392027;
+  --selected: #e8e8e8;
+  --on-selected: #222222;
   --caution: #674700;
   --caution-surface: #fff3d6;
   --error: #93000a;

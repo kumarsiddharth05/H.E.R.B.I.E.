@@ -239,11 +239,11 @@ for (const theme of ["dark", "light"] as const) {
     await stubApi(page);
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Every universe has a story." })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Thor and Mjolnir" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Thor and Mjolnir", exact: true })).toBeEnabled();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
     await checkThemeContrast(page);
     await capture(page, `desktop-${theme}-welcome.png`);
-    await page.getByRole("button", { name: "Thor and Mjolnir" }).click();
+    await page.getByRole("button", { name: "Thor and Mjolnir", exact: true }).click();
     await page.getByRole("button", { name: "Sources", exact: true }).click();
     await expect(page.getByRole("complementary", { name: "Sources" })).toBeVisible();
     await expect(page.getByText("Linked claims")).toHaveCount(2);
@@ -260,9 +260,9 @@ for (const theme of ["dark", "light"] as const) {
     await page.getByRole("button", { name: "Open conversation history" }).click();
     const drawer = page.getByRole("dialog", { name: "H.E.R.B.I.E." });
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("button", { name: "Thor and Mjolnir" })).toBeEnabled();
+    await expect(drawer.getByRole("button", { name: "Thor and Mjolnir", exact: true })).toBeEnabled();
     if (theme === "dark") await capture(page, "mobile-dark-history.png");
-    await drawer.getByRole("button", { name: "Thor and Mjolnir" }).click();
+    await drawer.getByRole("button", { name: "Thor and Mjolnir", exact: true }).click();
     await expect(page.getByText("In Marvel Comics, Thor wields", { exact: false })).toBeVisible();
     await capture(page, `mobile-${theme}-conversation.png`);
     await page.getByRole("button", { name: "Sources", exact: true }).click();
@@ -285,7 +285,7 @@ test("creates a chat, restores citations and persists a manual title", async ({ 
   await starter.click();
   await expect(page.getByRole("heading", { name: prompt.slice(0, 80) })).toBeVisible();
   const history = page.getByRole("navigation", { name: "Saved conversations" });
-  await history.getByRole("button", { name: "Scarlet Witch across continuities" }).click({button:"right"});
+  await history.getByRole("button", { name: "Scarlet Witch across continuities", exact: true }).click({button:"right"});
   await page.getByRole("menuitem", { name: "Rename conversation" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Asgard");
   await page.getByRole("button", { name: "Save title" }).click();
@@ -306,10 +306,10 @@ test("creates a chat, restores citations and persists a manual title", async ({ 
 test("shows clarification, partial coverage, abstention and a quota error without retry", async ({ page }) => {
   const calls = await stubApi(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "Scarlet Witch across continuities" }).click();
+  await page.getByRole("button", { name: "Scarlet Witch across continuities", exact: true }).click();
   await expect(page.getByText("Partial coverage")).toHaveCount(0);
   await expect(page.getByText("Still unanswered")).toBeVisible();
-  await page.getByRole("button", { name: "Doctor Doom in Earth-616" }).click();
+  await page.getByRole("button", { name: "Doctor Doom in Earth-616", exact: true }).click();
   await expect(page.getByText("Insufficient evidence")).toHaveCount(0);
   await page.getByRole("button", { name: "New Chat" }).click();
   await page.getByRole("textbox", { name: "Ask a Marvel question" }).fill("Who is he?");
