@@ -89,11 +89,11 @@ ROUTES: dict[ProviderName, Route] = {
     ),
     "gemini": Route(
         "Google Gemini",
-        "gemini-3.8-flash",
+        "gemini-3.6-flash",
         ("GEMINI_API_KEY",),
         "A Gemini API key for a verified Free project is required.",
         routing_mode="prompt",
-        alternatives=("gemini-3.6-flash", "gemini-3.1-flash-lite", "gemma-4-31b-it"),
+        alternatives=( "gemini-3.1-flash-lite",),
     ),
     "nvidia": Route(
         "NVIDIA NIM",
@@ -103,8 +103,6 @@ ROUTES: dict[ProviderName, Route] = {
         alternatives=(
             "nvidia/nemotron-3-ultra-550b-a55b",
             NIM_LIGHTNING,
-            "minimaxai/minimax-m3.1-flash",
-            "mistralai/mistral-large-4-1t-a52b",
         ),
         routing_mode="prompt",
     ),

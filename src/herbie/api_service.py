@@ -185,35 +185,66 @@ class ApiService:
             checks=checks,
         )
 
+    
     @staticmethod
     def model_target(
-        client: httpx.Client, env: dict[str, str], provider: ProviderName, model: str | None = None
-    ):
+        client: httpx.Client,
+        env: dict[str, str],
+        provider: ProviderName,
+        model: str | None = None,
+    ) -> Target:
+
         route = ROUTES[provider]
         selected = model or route.model
+
         evidence = qualification(env, provider, selected)
-        target = Target(provider, selected, configuration_issue=route.reason)
+
+        target = Target(
+            provider,
+            selected,
+            configuration_issue=route.reason,
+        )
+
         if not route.integrated or selected not in route.models:
             return target
+
         if evidence and evidence.failure == "billing":
             return Target(
-                provider, selected, configuration_issue="Provider reported a billing restriction."
+                provider,
+                selected,
+                configuration_issue=(
+                    "Provider reported a billing restriction."
+                ),
             )
+
         pair = f"{provider}:{selected}"
-        explicit = {item.strip() for item in env.get("HERBIE_LLM_FREE_TARGETS", "").split(",")}
-        if "HERBIE_LLM_FREE_TARGETS" in env and pair not in explicit:
-            return target
-        free = bool(evidence and evidence.free_confirmed)
+
+        free = bool(
+            evidence
+            and evidence.free_confirmed
+            and evidence.authenticated
+            and evidence.model_available
+        )
+
+        # OVHcloud remains restricted to its anonymous route.
         if provider == "ovhcloud":
             return (
                 Target(provider, selected, OvhFreeProvider(client))
                 if selected == OVH_FREE_OLALA
                 else target
             )
+
+        # Inferbase requires confirmed managed-only allocation.
         if provider == "inferbase":
-            if not (evidence and free and evidence.managed_no_fallback):
+            if not (
+                evidence
+                and free
+                and evidence.managed_no_fallback
+            ):
                 return target
+
             key = env.get(route.keys[0], "").strip()
+
             if (
                 not key
                 or not key.isascii()
@@ -221,13 +252,49 @@ class ApiService:
                 or any(c.isspace() for c in key)
             ):
                 return target
-            return Target(provider, selected, InferbaseProvider(client, key))
+
+            return Target(
+                provider,
+                selected,
+                InferbaseProvider(client, key),
+            )
+
+        # OpenRouter must use an explicitly free model.
         if provider == "openrouter":
-            free = selected.endswith(":free")
-        if not free and not ((provider, selected) in MODELS and pair in explicit):
-            return target
+            free = free and selected.endswith(":free")
+
+        # Never substitute an allowlist entry for free-tier evidence.
+        if not free:
+            return Target(
+                provider,
+                selected,
+                configuration_issue=(
+                    "Current credentials require valid "
+                    "free-tier qualification evidence."
+                ),
+            )
+
         mapped = v2_environment(env, provider)
+
+        required_keys = (
+            route.keys[:1]
+            if provider == "groq"
+            else route.keys
+        )
+
+        if not all(
+            mapped.get(key, "").strip()
+            for key in required_keys
+        ):
+            return Target(
+                provider,
+                selected,
+                configuration_issue="Missing provider credentials.",
+            )
+
+        # Enable only the explicitly selected, qualified free route.
         mapped["HERBIE_LLM_FREE_TARGETS"] = pair
+
         return configured_targets(
             client,
             mapped,
@@ -236,6 +303,7 @@ class ApiService:
             fallback=False,
             v3_models=(provider, selected) in MODELS,
         )[0]
+
 
     def capabilities(self) -> Capabilities:
         result = Capabilities(engine=self.settings.engine)
