@@ -1,5 +1,6 @@
 """Import the confirmed staged batch into the active SQLite corpus."""
 
+import argparse
 import json
 import sqlite3
 from contextlib import closing, nullcontext
@@ -20,11 +21,16 @@ QUERIES = ("Compare Doctor Doom and Magneto", "How are Venom, Carnage and Toxin 
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--staged", type=Path, default=STAGED)
+    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--query", action="append")
+    args = parser.parse_args()
     configure_local(prefer_expanded_corpus=True)
     path = ApiSettings.from_environment().knowledge_db
     owner, names = registry(path)
-    raw = STAGED.read_bytes().decode("utf-8")
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    raw = args.staged.read_bytes().decode("utf-8")
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if owner is None or sha256(raw) != manifest["batch_hash"]:
         raise ValueError("The staged pack or corpus does not match the insertion manifest")
     points = payloads(json.loads(raw)["passages"], owner)
@@ -50,7 +56,7 @@ def main():
                 raise ValueError("Local and remote snapshots differ. Import rolled back.")
         print(f"SQLite before {len(before)}, after {len(desired)}, remote {len(remote)}")
 
-        for question in QUERIES:
+        for question in args.query or QUERIES:
             events = []
             _, evidence, *_ = compile_context(
                 question,

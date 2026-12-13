@@ -184,6 +184,21 @@
           "url": "https://www.wikidata.org/wiki/Q1429836",
           "revision": 2575757152
         }
+      },
+      "comics_origin": {
+        "value": "Galactus was Galan, an explorer from Taa in the preceding cosmos. He became Galactus after bonding with that universe's sentience.",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1389803801",
+          "revision": 1389803801,
+          "section": "Fictional character biography"
+        }
+      },
+      "celestial_distinction": {
+        "value": "Galactus is distinct from the Celestials. In the Fantastic Four story 'Forever', he confronts the Celestials.",
+        "source": {
+          "url": "https://share.marvel.com/comics/discover/2509/sue-storms-coolest-powers",
+          "section": "Forever Part 4"
+        }
       }
     },
     "sources": [
@@ -771,6 +786,44 @@
       {
         "url": "https://www.wikidata.org/wiki/Q54314",
         "revision": 2578781843
+      }
+    ]
+  },
+  {
+    "entity_id": "marvel:comics:celestials",
+    "name": "Celestials",
+    "aliases": [
+      "Celestial"
+    ],
+    "entity_type": "team",
+    "continuity": "comics",
+    "wikidata_id": "Q2712364",
+    "wikipedia_title": "Celestial (comics)",
+    "relationships": [],
+    "facts": {
+      "instance_of": {
+        "value": [
+          "Q14514600",
+          "Q4167928"
+        ],
+        "source": {
+          "url": "https://www.wikidata.org/wiki/Q2712364",
+          "revision": 2575896813
+        }
+      },
+      "comics_identity": {
+        "value": "The Celestials are a group of cosmic beings in Marvel Comics.",
+        "source": {
+          "url": "https://en.wikipedia.org/w/index.php?oldid=1381164947",
+          "revision": 1381164947,
+          "section": "Lead"
+        }
+      }
+    },
+    "sources": [
+      {
+        "url": "https://www.wikidata.org/wiki/Q2712364",
+        "revision": 2575896813
       }
     ]
   }

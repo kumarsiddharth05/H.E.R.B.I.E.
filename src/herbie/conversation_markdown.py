@@ -31,7 +31,27 @@ MARKER_BOUNDARY = re.compile(
 SENTENCE = re.compile(r"""[.!?]["'”’)*_]*(?=\s|$)""")
 
 
-FOLLOWUP = re.compile(r"(?im)^[ \t]*\[\[followup\]\][ \t]*(.*)$")
+FOLLOWUP_DELIMITER = re.compile(r"\[\[followup\b[ \t]*\]*", re.I)
+
+
+def followup_parts(text: str) -> tuple[str, list[str]]:
+    """Separate optional metadata even when a provider repeats markers inline."""
+    prose = []
+    suggestions = []
+    after_metadata = False
+    for line in text.split("\n"):
+        if not FOLLOWUP_DELIMITER.search(line):
+            if after_metadata and re.fullmatch(r"[\] \t]*", line):
+                continue
+            prose.append(line)
+            after_metadata = False
+            continue
+        after_metadata = True
+        answer, *items = FOLLOWUP_DELIMITER.split(line)
+        prose.append(answer.rstrip())
+        suggestions.extend(item.strip().rstrip("] \t") for item in items)
+    answer = re.sub(r"(?i)\[\[follow(?:u)?[ \t]*\Z", "", "\n".join(prose))
+    return answer, suggestions
 
 
 def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
@@ -40,7 +60,8 @@ def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
 
     seen = {question_key(value) for value in asked}
     questions = []
-    for raw in FOLLOWUP.findall(text)[:8]:
+    prose, proposed = followup_parts(text)
+    for raw in proposed[:8]:
         value = raw.strip()
         key = question_key(value)
         if (
@@ -53,7 +74,7 @@ def split_followups(text: str, asked: Iterable[str]) -> tuple[str, list[str]]:
             questions.append(value)
             if len(questions) == 3:
                 break
-    answer = re.sub(r"(?im)^[ \t]*\[\[(?:followup|clarify)\b[^\n]*$", "", text).rstrip()
+    answer = re.sub(r"(?im)^[ \t]*\[\[clarify\b[^\n]*$", "", prose).rstrip()
     closing = re.split(r"(?<=[.!?])\s+", answer)[-1] if answer.endswith("?") else ""
     if closing:
         words = set(question_key(closing).split())

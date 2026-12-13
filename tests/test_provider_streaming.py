@@ -3,6 +3,7 @@ import json
 import httpx
 import pytest
 
+from herbie.conversation_markdown import split_followups
 from herbie.llm import GenerationRequest, LLMError, Message
 from herbie.llm_providers import GeminiProvider, GroqProvider
 
@@ -111,3 +112,37 @@ def test_interrupted_stream_does_not_return_a_completed_answer():
                 GenerationRequest((Message("user", "Question"),), preview=previews.append),
             )
     assert previews == ["Partial answer"] and stream.closed
+
+
+def test_repeated_followup_delimiters_split_across_provider_events():
+    pieces = [
+        "Galactus began as Galan. [",
+        "[fol",
+        "lowup]",
+        "]][[followup]]",
+        " What happened to the previous cosmos?",
+        "]] [[followup]] broken",
+        "\n]]\nThe Celestials are a separate group.",
+    ]
+    frames = [frame({"choices": [{"delta": {"content": piece}}]}) for piece in pieces] + [
+        frame({"choices": [{"finish_reason": "stop"}]}),
+        b"data: [DONE]\n\n",
+    ]
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=SplitStream(frames),
+        )
+    )
+    previews = []
+    with httpx.Client(transport=transport) as client:
+        result = GroqProvider(client, "fixture").generate(
+            "openai/gpt-oss-120b",
+            GenerationRequest((Message("user", "Question"),), preview=previews.append),
+        )
+    prose, suggestions = split_followups(result.content, ())
+    assert prose == "Galactus began as Galan.\nThe Celestials are a separate group."
+    assert suggestions == ["What happened to the previous cosmos?"]
+    assert all("[" not in preview and "]" not in preview for preview in previews)
+    assert previews[-1] == prose

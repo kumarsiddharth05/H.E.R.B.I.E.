@@ -32,7 +32,8 @@ complex subjects thoughtfully, and develop arguments about motivations, philosop
 or hypothetical scenarios. Use relevant supplied knowledge silently alongside your own knowledge.
 Discuss sources only when asked. Distinguish established facts, interpretations and speculation
 through natural language. Respect established continuity and distinguish incarnations when
-it matters.
+it matters. When uncertain about canonical events, identities or relationships, avoid inventing
+details and distinguish interpretation from established canon.
 Understand follow-ups in context. Adapt depth, structure and tone to the question without imposing
 headings, lists, introductions, conclusions or closing questions.
 
@@ -178,11 +179,13 @@ def search_evidence(
 
     terms = set(TERMS.findall(question.casefold())) - set(
         "compare about what with from when which their that this have between does "
-        "different tell more explore character marvel comics would could explain "
+        "differ differs different tell more explore character marvel comics would could explain "
         "think know they really character related quote sentence".split()
     )
     if len(subjects) > 1 and re.search(r"\b(related|lineage|offspring)\b", question, re.I):
         terms.add("lineage")
+    if len(subjects) > 1 and "existence" in terms:
+        terms.update({"origin", "cosmos", "cosmic", "universe", "creation"})
     for identity in subjects:
         terms.difference_update(TERMS.findall(identity.title.casefold()))
     for mention in resolve(question, registry):

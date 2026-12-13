@@ -36,3 +36,20 @@ latency remain for owner evaluation.
 
 [Groq streaming](https://console.groq.com/docs/text-chat) ·
 [Gemini GenerateContent API](https://ai.google.dev/api/generate-content)
+
+## Galactus and Celestials follow-up
+
+The saved manual trace resolved Galactus from prior context and had no
+Celestials registry match. It selected five passages under Galactus-only
+retrieval. The registry now includes Celestials and revision-pinned facts
+on Galan's origin and the distinction between the two subjects. A replay of
+the same follow-up with Galactus context admitted Galactus and Celestials
+passages in one search.
+
+Twelve section passages were staged and appended in the active namespace.
+The authoritative SQLite sync target matched all 918 remote records.
+The Celestials pack and its insertion manifest can be supplied to
+`evaluation.persist_marvel` with `--staged` and `--manifest`.
+The shared metadata parser strips repeated follow-up markers from streamed
+previews and final prose while preserving valid suggestions and later prose.
+No live generative requests were made for this correction.

@@ -10,6 +10,7 @@ from time import monotonic
 
 import httpx
 
+from herbie.conversation_markdown import followup_parts
 from herbie.llm import GenerationRequest, LLMError, ProviderResponse, Usage, messages_with_schema
 
 NIM_LIGHTNING = "nvidia/nemotron-3.5-lightning-30b-a3b"
@@ -309,7 +310,7 @@ def chat_response(
 
 
 def preview_text(text: str) -> str:
-    clean = final_text(text) or ""
+    clean, _ = followup_parts(final_text(text) or "")
     clean = re.sub(r"(?m)^\s*\[\[(?:followup|clarify)\]\].*$", "", clean, flags=re.I)
     clean = re.sub(r"(?:\[|【|［)[^\]】］\n]*(?:\]|】|］)", "", clean)
     clean = re.sub(r"\(\s*e\d+(?:-s\d+)?(?:\s*,\s*e\d+(?:-s\d+)?)*\s*\)", "", clean, flags=re.I)
