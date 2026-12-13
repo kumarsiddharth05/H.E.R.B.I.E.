@@ -44,7 +44,15 @@ def public_url(value):
             if re.fullmatch(r"[a-zA-Z0-9.-]+", host) and re.search(r"\.[A-Za-z]{2,}$", host):
                 if re.search(r"(?i)(api[_-]?key|access[_-]?token|skt_live_)", unquote(parts.path)):
                     return None
-                return urlunsplit(("https", host, parts.path or "/", "", ""))
+                if re.search(
+                    r"(?i)(api[_-]?key|access[_-]?token|skt_live_|authorization|signature|credential)",
+                    unquote(parts.query),
+                ):
+                    return None
+
+                return urlunsplit(
+                    ("https", host, parts.path or "/", parts.query, "")
+                )
     except ValueError:
         pass
     return None
@@ -276,7 +284,12 @@ def rank(candidate, subject):
 
 def search(provider, key, subject, database: Path, cache_enabled, event, make_client=httpx.Client):
     started = monotonic()
-    cache_key = sha256(json.dumps([provider, asdict(subject), subject.query], sort_keys=True))
+    cache_key = sha256(
+    json.dumps(
+        ["v2", provider, asdict(subject), subject.query],
+        sort_keys=True,
+    )
+)
     outcome = "failure"
     details = {}
     candidates = []

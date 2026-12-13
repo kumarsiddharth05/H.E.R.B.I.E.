@@ -61,29 +61,82 @@ function Markdown({ text, references }: { text: string; references: ReactNode })
   </>;
 }
 
+
 function Illustration({ artwork }: { artwork: EditorialImage }) {
   const [failed, setFailed] = useState(false);
+
   const image = safeUrl(artwork.url);
   const source = safeUrl(artwork.source_url);
   const license = safeUrl(artwork.license_url);
-  if (artwork.rights_status === "unknown") {
-    return source?.startsWith("https://") ? <figure className={styles.editorialFigure}>
-      <figcaption><a href={source} target="_blank" rel="noreferrer">Open visual reference</a>
-        <br />{artwork.caption}<br />{artwork.attribution}</figcaption>
-    </figure> : null;
+
+  const externalPreview =
+    import.meta.env.VITE_HERBIE_EXTERNAL_PREVIEWS === "true";
+
+  const licensed = artwork.rights_status === "licensed";
+
+  const permitted =
+    licensed
+      ? Boolean(
+          image &&
+          /^https:\/\/(upload|thumb)\.wikimedia\.org\/wikipedia\/commons\//.test(image) &&
+          source?.startsWith("https://commons.wikimedia.org/wiki/File:")
+        )
+      : externalPreview;
+
+  if (!source?.startsWith("https://")) return null;
+
+  if (
+    failed ||
+    !image?.startsWith("https://") ||
+    !permitted
+  ) {
+    return null;
   }
-  if (failed || !image || !/^https:\/\/(upload|thumb)\.wikimedia\.org\/wikipedia\/commons\//.test(image)
-    || !source?.startsWith("https://commons.wikimedia.org/wiki/File:")) return null;
-  return <figure className={styles.editorialFigure}>
-    <a href={source} target="_blank" rel="noreferrer" aria-label={`Open illustration source for ${artwork.caption}`}>
-      <img src={image} width={artwork.width ?? undefined} height={artwork.height ?? undefined} alt={artwork.caption} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      <span><Icon name="external" size={15} /></span>
-    </a>
-    <figcaption>{artwork.caption}<br />{artwork.attribution}
-      {license && <> · <a href={license} target="_blank" rel="noreferrer">{artwork.license}</a></>}
-    </figcaption>
-  </figure>;
+
+  return (
+    <figure className={styles.editorialFigure}>
+      <a
+        href={source}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Open illustration source for ${artwork.caption}`}
+      >
+        <img
+          src={image}
+          alt={artwork.caption}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(event) => {
+          const img = event.currentTarget;
+
+          if (img.naturalWidth < 32 || img.naturalHeight < 32) {
+              setFailed(true);
+          }
+}}
+onError={() => setFailed(true)}
+        />
+        <span>
+          <Icon name="external" size={15} />
+        </span>
+      </a>
+
+      <figcaption>
+        {artwork.attribution}
+        {licensed && license && (
+          <>
+            {" · "}
+            <a href={license} target="_blank" rel="noreferrer">
+              {artwork.license}
+            </a>
+          </>
+        )}
+        {!licensed && " · External preview"}
+      </figcaption>
+    </figure>
+  );
 }
+
 
 export function TranscriptMessage({ message, inspect, follow, regenerate }: { message: Message; inspect: (selection: SourceSelection) => void; follow?: (question: string) => void; regenerate?: () => void }) {
   if (message.role === "user") return <div className={styles.userTurn}>

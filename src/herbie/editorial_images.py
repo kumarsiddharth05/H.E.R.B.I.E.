@@ -307,7 +307,7 @@ def external_image(provider, key, subject, database, cache_enabled, event):
         continuity=subject.continuity,
         provider=provider,
         rights_status="unknown",
-        url="",
+        url=selected.thumbnail_url or "",
         source_url=selected.source_page_url,
         caption=selected.title,
         attribution=selected.source_domain,
@@ -392,22 +392,28 @@ def plan_images(
     return tasks
 
 
+
 def select_images(tasks, answer, seconds, question=""):
     if not tasks:
         return []
+
     done, _ = wait(tasks.values(), timeout=max(0, seconds))
     selected = []
     seen_assets = set()
+
     for title, future in tasks.items():
         if future not in done or future.cancelled() or future.exception():
             continue
-        image = future.result()
-        asset = (
-    image.asset_id or image.url or image.source_url
-    if image else None
-)
 
-if image and asset and asset not in seen_assets:
+        image = future.result()
+
+        if image is None:
+            continue
+
+        asset = image.asset_id or image.url or image.source_url
+
+        if asset and asset not in seen_assets:
             selected.append(image)
             seen_assets.add(asset)
+
     return selected
