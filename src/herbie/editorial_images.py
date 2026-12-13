@@ -402,12 +402,12 @@ def select_images(tasks, answer, seconds, question=""):
         if future not in done or future.cancelled() or future.exception():
             continue
         image = future.result()
-        subject = title.split(" (")[0].casefold()
-        matched = subject in answer.casefold() or (
-            EXPLICIT_VISUAL.search(question) and subject in question.casefold()
-        )
-        asset = image.asset_id or image.url or image.source_url if image else None
-        if image and matched and asset not in seen_assets:
+        asset = (
+    image.asset_id or image.url or image.source_url
+    if image else None
+)
+
+if image and asset and asset not in seen_assets:
             selected.append(image)
             seen_assets.add(asset)
     return selected

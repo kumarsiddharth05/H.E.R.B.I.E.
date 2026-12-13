@@ -130,7 +130,11 @@ export function TranscriptMessage({ message, inspect, follow, regenerate }: { me
       }
       return selected.length ? <div className={styles.frameworkMedia} key={block.id} role="region" aria-label="Visual references">
         {[...group].map(([subjectId, subjectImages]) => <section key={subjectId}>
-          {subjectId !== "unassigned" && <h3>{state.subjects.find(item => item.entity_id === subjectId)?.name}</h3>}
+          {group.size > 1 && subjectId !== "unassigned" && (
+  <h3>
+    {state.subjects.find(item => item.entity_id === subjectId)?.name}
+  </h3>
+)}
           <div className={styles.comparison}>{subjectImages.map(image => <Illustration key={image.asset_id || image.url || image.source_url} artwork={image} />)}</div>
         </section>)}
       </div> : null;

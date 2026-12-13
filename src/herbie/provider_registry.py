@@ -126,7 +126,7 @@ class ModelProfile:
     routing: Literal["native", "prompt"] = "prompt"
     reasoning: Literal["", "low", "minimal", "none"] = ""
     decide: int = 640
-    compose: tuple[int, int, int] = (672, 1152, 2112)
+    compose: tuple[int, int, int] = (1024, 2048, 4096)
     timeout: int = 28
     experimental: bool = False
     streaming: bool = True

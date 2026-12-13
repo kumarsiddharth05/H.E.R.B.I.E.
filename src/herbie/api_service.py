@@ -10,6 +10,7 @@ from time import monotonic
 from uuid import uuid4
 from herbie.subject_discovery import discover_subjects
 import httpx
+from herbie.subject_knowledge import enrich_context
 
 from herbie.agent import DEFAULT_LIMITS
 from herbie.agent_runtime import cloud_answer, qualified_targets
@@ -532,7 +533,23 @@ class ApiService:
                     "complete",
                     discovered=len(discovered),
                 )
+                added_passages = enrich_context(
+                    request.message,
+                    discovered,
+                    data,
+                    evidence_map,
+                    budget=min(
+                        4.0,
+                        max(0.0, deadline.remaining() - 8.0)
+                    ),
+                )
 
+                event(
+                    "dynamic_knowledge",
+                    "complete" if added_passages else "unavailable",
+                    passages=added_passages,
+                    total_evidence=len(evidence_map),
+                )
                 framework_state = prepare_framework(
                     request.message,
                     data,
