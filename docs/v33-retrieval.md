@@ -61,8 +61,21 @@ set, despite Magneto passing in the individual check. The symbiote
 relationship query admitted Venom, Carnage and Toxin, including both
 Carnage and Toxin lead sections with direct parentage evidence.
 
-The appended records are backed by the local staged pack. Running a
-replace-all sync from the older SQLite corpus can remove these remote
-passages because that corpus does not contain the new staged records.
-See data/v33-ingestion-manifest.json for the confirmed identifiers and
-retrieval decisions.
+## Final subject balance and corpus consistency
+
+The confirmed batch was imported into the active SQLite corpus. Its
+revision-pinned passage table participates in the Upstash synchronization
+target and survives document snapshot replacement. The entire local target
+matched all 906 remote records, comprising 425 original records and 481
+additions. The namespace verification used read-only operations.
+
+The evidence allocator prioritizes uncovered subjects. When the first search
+does not produce admitted evidence for every subject, one targeted search
+uses the existing admission rules. Doom–Magneto covered both subjects in
+one search with five passages and 1,572 estimated tokens. The Venom,
+Carnage and Toxin comparison covered all three in two searches with five
+passages and 1,085 estimated tokens.
+
+Run `python -m evaluation.persist_marvel` from the repository root to apply
+the transaction to another local copy associated with this same index.
+The insertion manifest and matching local staged pack are required.

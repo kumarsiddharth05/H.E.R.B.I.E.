@@ -708,3 +708,42 @@ def test_creator_admission_needs_question_relevance_as_well_as_identity():
     assert admission(subject, identities, {"created"}, None)[0] == "question"
     relevant = replace(subject, content="Rob Liefeld and Fabian Nicieza created Deadpool.")
     assert admission(relevant, identities, {"created"}, None)[0] == "eligible"
+
+
+def test_subject_retry_targets_only_missing_entities_and_reserves_a_slot():
+    from herbie.model_first import search_evidence
+    from herbie.query_resolution import Identity
+
+    def candidate(title, identifier, score):
+        evidence = hit()
+        metadata = dict(evidence.metadata, chunk_id=identifier, entity_id=title)
+        metadata["provenance"] = dict(metadata["provenance"], title=title)
+        text = f"{title} has a distinct history in passage {identifier}."
+        metadata["content_hash"] = sha256(text)
+        return SearchHit(point_id(identifier), score, metadata, text)
+
+    class TargetedStore(Store):
+        def search(self, text, **kwargs):
+            self.calls.append(kwargs)
+            if len(self.calls) == 1:
+                return [candidate("Doctor Doom", f"doom-{i}", 0.9) for i in range(6)]
+            return [candidate("Venom", "unrelated", 1), candidate("Magneto", "magneto", 0.1)]
+
+    store = TargetedStore()
+    subjects = tuple(
+        Identity(name, name, "character", "marvel_comics") for name in ("Doctor Doom", "Magneto")
+    )
+    evidence, failed, requests = search_evidence(
+        store,
+        {},
+        ["Compare Doctor Doom and Magneto"],
+        None,
+        lambda: 30,
+        subjects=subjects,
+        question="Compare Doctor Doom and Magneto",
+    )
+    assert requests == 2 and not failed
+    assert store.calls[1]["filter_expression"] == "provenance.title = 'Magneto'"
+    assert [passage.entity_id for passage in evidence.values()][:2] == ["Doctor Doom", "Magneto"]
+    assert len(evidence) <= 5
+    assert all(p.entity_id != "Venom" for p in evidence.values())

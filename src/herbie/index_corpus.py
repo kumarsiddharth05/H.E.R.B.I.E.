@@ -51,6 +51,22 @@ def model_tokenizer() -> "Tokenizer":
     return tokenizer
 
 
+def preserve_upstash_passages(db: sqlite3.Connection, points: dict[str, dict]) -> None:
+    """Keep revision-pinned passages independent of replaceable document snapshots."""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS upstash_passages "
+        "(point_id TEXT PRIMARY KEY, record TEXT NOT NULL)"
+    )
+    for key, payload in points.items():
+        record = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+        existing = db.execute(
+            "SELECT record FROM upstash_passages WHERE point_id = ?", (key,)
+        ).fetchone()
+        if existing and json.loads(existing[0]) != payload:
+            raise ValueError("Conflicting persisted passage")
+        db.execute("INSERT OR IGNORE INTO upstash_passages VALUES (?, ?)", (key, record))
+
+
 def read_inputs(db: sqlite3.Connection, owner: str | None, provider: str) -> IndexInput:
     tokenizer = model_tokenizer() if provider == "qdrant" else None
     limit = DENSE_TOKEN_LIMIT if tokenizer is not None else UPSTASH_TOKEN_LIMIT
@@ -89,6 +105,27 @@ def read_inputs(db: sqlite3.Connection, owner: str | None, provider: str) -> Ind
             "index_schema_version": INDEX_SCHEMA_VERSION,
             "corpus_id": owner,
         }
+    if (
+        provider == "upstash"
+        and db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'upstash_passages'"
+        ).fetchone()
+    ):
+        for key, raw in db.execute(
+            "SELECT point_id, record FROM upstash_passages ORDER BY point_id"
+        ):
+            payload = json.loads(raw)
+            if (
+                key != point_id(payload["chunk_id"])
+                or payload["corpus_id"] != owner
+                or payload["index_schema_version"] != INDEX_SCHEMA_VERSION
+                or payload["content_hash"] != sha256(payload["text"])
+                or not 0 < len(payload["text"].encode()) <= limit
+                or (key in points and points[key] != payload)
+            ):
+                raise ValueError(f"Invalid persisted Upstash passage: {key}")
+            points[key] = payload
+            estimates.append(len(payload["text"].encode()))
     if oversize:
         sample = ", ".join(f"{key} ({count})" for key, count in oversize[:3])
         policy = f"{limit}-token MiniLM limit" if tokenizer else f"{limit}-byte Upstash guard"

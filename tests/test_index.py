@@ -437,3 +437,37 @@ def test_cloud_configuration_rejects_nonmanaged_url_and_redacts_repr():
     config["HERBIE_QDRANT_URL"] = "https://example.cloud.qdrant.io.evil.example:6333"
     with pytest.raises(CloudError, match="Managed Cloud"):
         CloudSettings.from_env(config)
+
+
+def test_upstash_supplement_survives_document_snapshot_pruning(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from herbie.index_corpus import (
+        INDEX_SCHEMA_VERSION,
+        corpus_id,
+        preserve_upstash_passages,
+    )
+
+    path = tmp_path / "corpus.sqlite"
+    ingest(path, {}, {})
+    with closing(sqlite3.connect(path)) as db, db:
+        owner = corpus_id(db, create=True)
+        text = "Revision-pinned subsection"
+        chunk_id = sha256(text)
+        payload = {
+            "chunk_id": chunk_id,
+            "text": text,
+            "content_hash": sha256(text),
+            "corpus_id": owner,
+            "index_schema_version": INDEX_SCHEMA_VERSION,
+            "provenance": {"revision_id": 42},
+        }
+        points = {point_id(chunk_id): payload}
+        preserve_upstash_passages(db, points)
+        preserve_upstash_passages(db, points)
+
+    ingest(path, {}, {}, prune=True)
+    with open_corpus(path, provider="upstash") as (desired, current_owner):
+        assert current_owner == owner
+        assert desired.points == points

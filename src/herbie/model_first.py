@@ -205,13 +205,13 @@ def search_evidence(
     decisions = []
     requests = 0
     unavailable = False
-    titles = sorted({identity.title for identity in subjects})
-    filters = (
-        [" OR ".join(f"provenance.title = '{t.replace(chr(39), chr(39) * 2)}'" for t in titles), ""]
-        if titles
-        else [""]
-    )
-    for expression in filters:
+
+    def retrieve_subjects(targets):
+        nonlocal requests, unavailable
+        titles = sorted({identity.title for identity in targets})
+        expression = " OR ".join(
+            f"provenance.title = '{title.replace(chr(39), chr(39) * 2)}'" for title in titles
+        )
         if scope in {"mcu", "marvel_comics", "other_adaptation"}:
             continuity_filter = f"continuity IN ('{scope}', 'mixed', 'unresolved')"
             expression = (
@@ -237,27 +237,36 @@ def search_evidence(
                     ranked.setdefault(candidate.chunk_id, (candidate, covered, relevance))
         except CloudError:
             unavailable = True
-        covered = set().union(*(row[1] for row in ranked.values()))
-        if ranked and covered >= {identity.entity_id for identity in subjects}:
-            break
-    selected = []
-    seen = set()
-    consumed = 0
-    pending = list(ranked.values())
-    while pending and len(selected) < 5:
-        best = max(pending, key=lambda row: (len(row[1] - seen), row[2], row[0].score))
-        pending.remove(best)
-        candidate, covered, _ = best
-        size = len(TOKEN.findall(candidate.content))
-        if (
-            consumed + size > 2000
-            or any(candidate.content == p.content for p in selected)
-            or is_duplicate(candidate, selected)
-        ):
-            continue
-        selected.append(candidate)
-        seen.update(covered)
-        consumed += size
+
+    def allocate():
+        selected = []
+        covered = set()
+        consumed = 0
+        pending = list(ranked.values())
+        # Give uncovered subjects priority before filling slots by relevance.
+        while pending and len(selected) < 5:
+            best = max(pending, key=lambda row: (len(row[1] - covered), row[2], row[0].score))
+            pending.remove(best)
+            candidate, matches, _ = best
+            size = len(TOKEN.findall(candidate.content))
+            if (
+                consumed + size > 2000
+                or any(candidate.content == p.content for p in selected)
+                or is_duplicate(candidate, selected)
+            ):
+                continue
+            selected.append(candidate)
+            covered.update(matches)
+            consumed += size
+        return selected, covered, consumed
+
+    retrieve_subjects(subjects)
+    selected, covered, consumed = allocate()
+    missing = [identity for identity in subjects if identity.entity_id not in covered]
+    if missing and not unavailable:
+        retrieve_subjects(missing)
+        selected, covered, consumed = allocate()
+
     chosen = {p.chunk_id for p in selected}
     reported = set()
     for row in decisions:
